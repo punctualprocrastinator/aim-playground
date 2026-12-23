@@ -1,7 +1,8 @@
 """The brand system (brand/BRAND.md) as the studio and the docs apply it: tokens, contrast, fonts.
 
 Everything is read from the shipped files: the studio's ``static/css/tokens.css`` and the docs'
-``docs/stylesheets/aim.css``. Pure file checks: no browser, no [studio] extra needed.
+``docs/stylesheets/aim.css``. The two share role names and the contrast bar; since the docs rebrand
+(23 Dec 2026) each has its own values and faces. Pure file checks: no browser, no [studio] extra needed.
 """
 
 from __future__ import annotations
@@ -28,13 +29,26 @@ TEXT_ROLES = (
     "state-warning",
     "state-error",
 )
-FACES = {
+FACES = {  # the studio's faces
     "eb-garamond-latin-500-normal.woff2", "eb-garamond-latin-500-italic.woff2",
     "ibm-plex-sans-latin-400-normal.woff2", "ibm-plex-sans-latin-500-normal.woff2",
     "ibm-plex-sans-latin-600-normal.woff2", "ibm-plex-mono-latin-400-normal.woff2",
     "ibm-plex-mono-latin-500-normal.woff2",
 }  # fmt: skip
-BRIEF = {  # brand/BRAND.md's palette table
+DOCS_FACES = {
+    "gentium-book-plus-latin-400-normal.woff2", "gentium-book-plus-latin-400-italic.woff2",
+    "gentium-book-plus-latin-700-normal.woff2", "ibm-plex-mono-latin-400-normal.woff2",
+    "ibm-plex-mono-latin-500-normal.woff2",
+}  # fmt: skip
+DOCS_BRIEF = {  # brand/BRAND.md's docs palette table
+    "light": {"canvas": "#F7F8F5", "surface": "#FFFFFF", "text": "#17191A", "text-muted": "#575E5A",
+              "rule": "#D3D8D1", "action": "#1E5A44", "on-action": "#FFFFFF", "info": "#2F5383",
+              "state-success": "#2F6B3A", "state-warning": "#80540A", "state-error": "#A3341F"},
+    "dark": {"canvas": "#111513", "surface": "#181E1B", "text": "#E7ECE8", "text-muted": "#A3ADA7",
+             "rule": "#2D3631", "action": "#8FC9AA", "on-action": "#111513", "info": "#9DB4D6",
+             "state-success": "#6FB07A", "state-warning": "#E0A84A", "state-error": "#E8765A"},
+}  # fmt: skip
+BRIEF = {  # brand/BRAND.md's studio palette table
     "light": {"canvas": "#F3EDE1", "surface": "#FBF8F2", "text": "#1F1A15", "text-muted": "#6B6157",
               "rule": "#D8CFC0", "action": "#7A5A12", "info": "#3D5A80", "state-success": "#2F6B3A",
               "state-warning": "#8A5A00", "state-error": "#A3341F"},
@@ -75,23 +89,29 @@ def studio_tokens() -> dict[str, dict[str, str]]:
     return _themes(TOKENS, ":root", ':root[data-theme="dark"]')
 
 
-def test_tokens_match_the_brand_and_the_docs(studio_tokens):
-    """STUDIO-040 The studio's token file defines every role in both themes with the brand's values; the dark theme under prefers-color-scheme repeats the explicit dark theme; the docs stylesheet uses the same values for its paper and ink schemes."""
+@pytest.fixture(scope="module")
+def docs_tokens() -> dict[str, dict[str, str]]:
+    return _themes(DOCS_CSS, '[data-md-color-scheme="default"]', '[data-md-color-scheme="slate"]')
+
+
+def test_tokens_match_the_brand(studio_tokens, docs_tokens):
+    """STUDIO-040 The studio's token file defines every role in both themes with the brand's values; the dark theme under prefers-color-scheme repeats the explicit dark theme; the docs stylesheet defines the same roles with the brand's docs values."""
     for theme, values in studio_tokens.items():
         assert set(ROLES) <= set(values), theme
         assert {k: values[k] for k in BRIEF[theme]} == BRIEF[theme], theme
     css = TOKENS.read_text(encoding="utf-8")
     media = css[css.index("@media (prefers-color-scheme: dark)") :]
     assert _block(media, ':root:where(:not([data-theme="light"]))') == studio_tokens["dark"]
-    docs = _themes(DOCS_CSS, '[data-md-color-scheme="default"]', '[data-md-color-scheme="slate"]')
-    assert docs == studio_tokens
+    assert docs_tokens == DOCS_BRIEF
+    assert set(ROLES) == set(docs_tokens["light"]) == set(docs_tokens["dark"])
     assert studio_tokens["light"] != studio_tokens["dark"]
 
 
+@pytest.mark.parametrize("surface", ["studio", "docs"])
 @pytest.mark.parametrize("theme", ["light", "dark"])
-def test_every_text_and_state_pair_passes_wcag_aa(studio_tokens, theme):
-    """STUDIO-041 Contrast computed from the token file: every text and state colour on the canvas and on raised surfaces is at least 4.5:1 (WCAG AA), text on the action colour too, and the focus ring (action) is at least 3:1 against both backgrounds."""
-    t = studio_tokens[theme]
+def test_every_text_and_state_pair_passes_wcag_aa(studio_tokens, docs_tokens, surface, theme):
+    """STUDIO-041 Contrast computed from the token files (studio and docs): every text and state colour on the canvas and on raised surfaces is at least 4.5:1 (WCAG AA), text on the action colour too, and the focus ring (action) is at least 3:1 against both backgrounds."""
+    t = (studio_tokens if surface == "studio" else docs_tokens)[theme]
     for role in TEXT_ROLES:
         for ground in ("canvas", "surface"):
             ratio = contrast(t[role], t[ground])
@@ -110,26 +130,32 @@ def test_contrast_formula():
 
 
 def test_fonts_are_self_hosted():
-    """STUDIO-043 Only the brand's three OFL faces, in the listed weights, are shipped (latin subsets) with their licences, in the studio and the docs alike; nothing loads from another origin and no off-brand face is named."""
-    for folder in (STATIC / "fonts", ROOT / "docs" / "stylesheets" / "fonts"):
-        assert {p.name for p in folder.glob("*.woff2")} == FACES, folder
-        assert {p.name for p in folder.glob("OFL-*.txt")} == {
-            "OFL-EB-Garamond.txt",
-            "OFL-IBM-Plex-Mono.txt",
-            "OFL-IBM-Plex-Sans.txt",
-        }
+    """STUDIO-043 Only the brand's OFL faces, in the listed weights, are shipped (latin subsets) with their licences, in the studio and the docs each; nothing loads from another origin and no off-brand face is named."""
+    folders = {
+        STATIC / "fonts": (FACES, {"OFL-EB-Garamond.txt", "OFL-IBM-Plex-Mono.txt", "OFL-IBM-Plex-Sans.txt"}, TOKENS),
+        ROOT / "docs" / "stylesheets" / "fonts": (DOCS_FACES, {"OFL-Gentium-Book-Plus.txt", "OFL-IBM-Plex-Mono.txt"}, DOCS_CSS),
+    }  # fmt: skip
+    for folder, (faces, licences, stylesheet) in folders.items():
+        assert {p.name for p in folder.glob("*.woff2")} == faces, folder
+        assert {p.name for p in folder.glob("OFL-*.txt")} == licences, folder
         for licence in folder.glob("OFL-*.txt"):
             assert "SIL OPEN FONT LICENSE" in licence.read_text(encoding="utf-8").upper()
-    css = TOKENS.read_text(encoding="utf-8") + DOCS_CSS.read_text(encoding="utf-8")
-    for face in FACES:
-        assert face in css, face
+        css = stylesheet.read_text(encoding="utf-8")
+        for face in faces:
+            assert face in css, face
     shipped = [*STATIC.rglob("*.css"), *STATIC.rglob("*.js"), STATIC / "index.html", DOCS_CSS]
     for path in shipped:
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"(?:src|href|url)\s*[=(]\s*[\"']?(?:https?:)?//", text), path
         assert not re.search(r"\b(Inter|Roboto)\b", text), path
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    for name in ("EB Garamond", "IBM Plex Sans", "IBM Plex Mono", "@fontsource"):
+    for name in (
+        "EB Garamond",
+        "IBM Plex Sans",
+        "IBM Plex Mono",
+        "Gentium Book Plus",
+        "@fontsource",
+    ):
         assert name in notices, name
 
 

@@ -243,11 +243,12 @@ convention = "google"
 # --- codespell (nox -s lint) ----------------------------------------------------------------
 [tool.codespell]
 # Binary, generated and third-party data; golden files are byte-pinned and never edited.
-skip = "*.eval,*.lock,*.png,*.svg,*.ico,*.ttf,*.otf,*.woff,*.woff2,*.pdf,*.ipynb,*.json,*.csv,./.git,./brand,./site,./dist,./.nox,./.venv"
+skip = "*.eval,*.lock,*.png,*.svg,*.ico,*.ttf,*.otf,*.woff,*.woff2,*.pdf,*.ipynb,*.json,*.csv,*.min.js,./.git,./brand,./site,./dist,./.nox,./.venv"
 # Real words: Sclar (FormatSpread author), abl (scaffold-ablation variable), caf (bytes before
 # a planted invalid UTF-8 byte), ccessible (the bold "a" in FAIR: **a**ccessible), ist (India
-# Standard Time, in the release runbook).
-ignore-words-list = "sclar,abl,caf,ccessible,ist"
+# Standard Time, in the release runbook), correspondance (French, the title of Huygens' collected
+# letters cited on the docs homepage).
+ignore-words-list = "sclar,abl,caf,ccessible,ist,correspondance"
 
 # --- type checking -----------------------------------------------------------------------
 [tool.mypy]

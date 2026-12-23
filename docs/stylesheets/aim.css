@@ -1,56 +1,53 @@
-/* AIM Playground docs theme for mkdocs-material (brand/BRAND.md).
-   The palette repeats src/aim_playground/studio/static/css/tokens.css role by role;
-   tests/studio/test_studio_brand.py checks that both files agree and that every text and state
-   pair passes WCAG AA. Fonts are self-hosted (theme.font: false), never from a CDN. */
+/* AIM Playground docs theme for mkdocs-material (brand/BRAND.md, "The docs site").
+   The site is set like a parallel-text edition: near-white leaves, black ink, one bookcloth green.
+   It has its own palette (the studio keeps its tokens for now); tests/studio/test_studio_brand.py checks
+   that every role is defined in both schemes and passes WCAG AA. Fonts are self-hosted
+   (theme.font: false), never from a CDN. */
 
-@font-face { font-family: "EB Garamond"; font-style: normal; font-weight: 500; font-display: swap;
-  src: url("fonts/eb-garamond-latin-500-normal.woff2") format("woff2"); }
-@font-face { font-family: "EB Garamond"; font-style: italic; font-weight: 500; font-display: swap;
-  src: url("fonts/eb-garamond-latin-500-italic.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap;
-  src: url("fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap;
-  src: url("fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
-@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap;
-  src: url("fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Gentium Book Plus"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("fonts/gentium-book-plus-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Gentium Book Plus"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url("fonts/gentium-book-plus-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Gentium Book Plus"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("fonts/gentium-book-plus-latin-700-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap;
   src: url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap;
   src: url("fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
 
 :root {
-  --font-display: "EB Garamond", Garamond, "Garamond Premier Pro", "Times New Roman", serif;
+  --font-text: "Gentium Book Plus", Gentium, "Charis SIL", Georgia, serif;
   /* mkdocs-material puts --md-text-font / --md-code-font first in its own stacks */
-  --md-text-font: "IBM Plex Sans";
+  --md-text-font: "Gentium Book Plus";
   --md-code-font: "IBM Plex Mono";
 }
 
-/* light: paper */
+/* light: the leaf */
 [data-md-color-scheme="default"] {
   color-scheme: light;
-  --canvas: #F3EDE1;
-  --surface: #FBF8F2;
-  --text: #1F1A15;
-  --text-muted: #6B6157;
-  --rule: #D8CFC0;
-  --action: #7A5A12;
-  --on-action: #FBF8F2;
-  --info: #3D5A80;
+  --canvas: #F7F8F5;
+  --surface: #FFFFFF;
+  --text: #17191A;
+  --text-muted: #575E5A;
+  --rule: #D3D8D1;
+  --action: #1E5A44;
+  --on-action: #FFFFFF;
+  --info: #2F5383;
   --state-success: #2F6B3A;
-  --state-warning: #8A5A00;
+  --state-warning: #80540A;
   --state-error: #A3341F;
 }
 
-/* dark: ink, composed on its own (not an inversion) */
+/* dark: green-black, composed on its own (not an inversion) */
 [data-md-color-scheme="slate"] {
   color-scheme: dark;
-  --canvas: #1F1A15;
-  --surface: #2A241E;
-  --text: #F3EDE1;
-  --text-muted: #B5AA9B;
-  --rule: #3E362E;
-  --action: #D9B46A;
-  --on-action: #1F1A15;
+  --canvas: #111513;
+  --surface: #181E1B;
+  --text: #E7ECE8;
+  --text-muted: #A3ADA7;
+  --rule: #2D3631;
+  --action: #8FC9AA;
+  --on-action: #111513;
   --info: #9DB4D6;
   --state-success: #6FB07A;
   --state-warning: #E0A84A;
@@ -86,21 +83,35 @@
   --md-admonition-fg-color: var(--text);
 }
 
-/* the header is the page, not a coloured band */
-.md-header, .md-tabs { color: var(--text); background-color: var(--canvas); border-bottom: 1px solid var(--rule); box-shadow: none; }
-.md-header__title { font-family: var(--font-display); font-weight: 500; font-size: 1.15rem; }
-.md-header__button.md-logo img, .md-header__button.md-logo svg { height: 1.6rem; }
-.md-search__form { background-color: var(--surface); }
+/* the header is a running head on the page, not a coloured band */
+.md-header, .md-tabs { color: var(--text); background-color: var(--canvas); box-shadow: none; }
+.md-header { border-bottom: 0; }
+.md-tabs { border-bottom: 1px solid var(--rule); }
+.md-header__title { font-weight: 700; font-size: 1.05rem; }
+.md-header__button.md-logo img, .md-header__button.md-logo svg { height: 1.5rem; }
+.md-tabs__link { font-size: .8rem; opacity: 1; color: var(--text-muted); }
+.md-tabs__link--active, .md-tabs__link:hover { color: var(--text); }
+.md-tabs__item--active .md-tabs__link { color: var(--text); text-decoration: underline; text-decoration-color: var(--action); text-underline-offset: .35em; }
+.md-search__form { background-color: var(--surface); border: 1px solid var(--rule); }
+.md-footer-meta { border-top: 1px solid var(--rule); }
 
-/* type: Garamond for the two top heading levels only */
-.md-typeset h1, .md-typeset h2 { font-family: var(--font-display); font-weight: 500; color: var(--text); letter-spacing: 0; }
-.md-typeset h1 { font-size: 2.1em; }
-.md-typeset h2 { font-size: 1.55em; }
-.md-typeset figcaption { font-family: var(--font-display); font-style: italic; color: var(--text-muted); }
-.md-typeset { font-variant-numeric: tabular-nums; }
+/* type: one reading face, Gentium; headings by size and weight, not by a second face */
+.md-typeset { font-size: .85rem; line-height: 1.65; font-variant-numeric: oldstyle-nums proportional-nums; }
+.md-typeset table, .md-typeset code, .md-typeset pre { font-variant-numeric: lining-nums tabular-nums; }
+.md-typeset h1, .md-typeset h2, .md-typeset h3 { font-family: var(--font-text); color: var(--text); letter-spacing: 0; }
+.md-typeset h1 { font-weight: 400; font-size: 2.1em; line-height: 1.15; }
+.md-typeset h2 { font-weight: 400; font-size: 1.5em; line-height: 1.25; }
+.md-typeset h3 { font-weight: 700; font-size: 1.1em; }
+.md-typeset figcaption { font-style: italic; color: var(--text-muted); }
+.md-typeset a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em;
+  text-decoration-color: color-mix(in srgb, var(--action) 45%, transparent); }
+.md-typeset a:hover { text-decoration-color: var(--action); }
+.md-typeset code { font-size: .82em; padding: .05em .3em; }
+.md-nav { font-size: .75rem; }
+.md-nav__title { font-weight: 700; }
 
 /* measure: 65-75 characters */
-.md-content__inner > p, .md-content__inner > ul, .md-content__inner > ol { max-width: 72ch; }
+.md-content__inner > p, .md-content__inner > ul, .md-content__inner > ol { max-width: 70ch; }
 
 /* focus and selection: the one accent */
 :focus-visible { outline: 3px solid var(--action) !important; outline-offset: 2px; }
@@ -108,10 +119,12 @@
 
 /* admonitions: a full thin border, never a stripe down one side */
 .md-typeset .admonition, .md-typeset details {
-  border: 1px solid var(--rule); border-radius: 6px; box-shadow: none; background: var(--surface);
+  border: 1px solid var(--rule); border-radius: 0; box-shadow: none; background: var(--surface);
 }
 .md-typeset .admonition-title, .md-typeset summary { background: transparent !important; }
+.md-typeset :is(.admonition, details)[class] { border-color: var(--rule) !important; }
+.md-typeset :is(.admonition-title, summary)::before { background-color: var(--action) !important; }
 
 /* screenshots of the studio: one per theme, shown in the matching scheme */
 [data-md-color-scheme="default"] img.only-dark, [data-md-color-scheme="slate"] img.only-light { display: none; }
-.md-typeset img.shot { border: 1px solid var(--rule); border-radius: 6px; }
+.md-typeset img.shot { border: 1px solid var(--rule); }

@@ -3,6 +3,7 @@ site_name: AIM Playground
 site_description: Leak-audited Inspect harness for experiments on how AI systems treat one another.
 site_url: https://punctualprocrastinator.github.io/aim-playground/
 repo_url: https://github.com/punctualprocrastinator/aim-playground
+copyright: AIM Playground &middot; MIT licence
 edit_uri: ""
 docs_dir: docs
 strict: true
@@ -17,8 +18,8 @@ exclude_docs: |
 theme:
   name: material
   custom_dir: docs/overrides  # partials/logo.html: the mark, inline, in the text colour
-  # Brand (brand/BRAND.md): paper and ink schemes mapped to the tokens in docs/stylesheets/aim.css;
-  # fonts are self-hosted there (never from a CDN).
+  # Brand (brand/BRAND.md, "The docs site"): light and dark schemes mapped to the tokens in
+  # docs/stylesheets/aim.css; fonts are self-hosted there (never from a CDN).
   font: false
   favicon: assets/brand/favicon.svg
   palette:
@@ -28,18 +29,21 @@ theme:
       accent: custom
       toggle:
         icon: material/weather-night
-        name: Switch to the dark (ink) theme
+        name: Switch to the dark theme
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
       primary: custom
       accent: custom
       toggle:
         icon: material/weather-sunny
-        name: Switch to the light (paper) theme
+        name: Switch to the light theme
   features:
     - content.code.copy
     - navigation.sections
     - navigation.tabs
+
+extra:
+  generator: false
 
 extra_css:
   - stylesheets/aim.css

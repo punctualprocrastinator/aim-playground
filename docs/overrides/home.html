@@ -1,5 +1,6 @@
-{#- The project homepage (docs/index.md uses it). Copy lives here; styles in stylesheets/home.css; motion in
-    javascripts/home.js (anime.js, self-hosted; everything is static under prefers-reduced-motion or without JS). -#}
+{#- The project homepage (docs/index.md uses it), set as a facing-page edition: the question on the left leaf,
+    the scenario file that tests it on the right, keyed line by line. Styles in stylesheets/home.css; no
+    JavaScript (the keys couple the leaves with :has() and anchor links). -#}
 {% extends "main.html" %}
 
 {% block extrahead %}
@@ -8,140 +9,128 @@
 {% endblock %}
 
 {% block content %}
-<div class="aim-home" id="aim-home">
+<div class="aim-home">
 
-  <section class="aim-hero" aria-labelledby="aim-hero-title">
-    <div class="aim-hero__text">
-      <p class="aim-hero__name">AIM Playground <span>AI Morality Playground</span></p>
-      <h1 id="aim-hero-title" class="aim-hero__title">How do AI systems treat one another?</h1>
-      <p class="aim-hero__lede">
-        AIM Playground turns that question into controlled experiments, and checks every run for
-        <em>harness leaks</em>, so that an effect you measure comes from the model and not from the way the
-        experiment was built.
-      </p>
-      <div class="aim-hero__actions">
-        <a class="aim-btn aim-btn--primary" href="{{ 'quickstart/' | url }}">Get started</a>
-        <a class="aim-btn" href="{{ 'overview/' | url }}">Read the docs</a>
-        <a class="aim-btn aim-btn--quiet" href="https://github.com/punctualprocrastinator/aim-playground">GitHub</a>
-      </div>
-      <p class="aim-install"><code>pip install aim-playground</code></p>
-    </div>
+  <p class="aim-runhead"><span>AI Morality Playground</span><span>Release 0.1.0a2 &middot; 23 December 2026</span></p>
 
-    <figure class="aim-hero__figure" aria-hidden="true">
-      {#- Huygens' sympathy (1665): two pendulums on one beam fall into step through the medium they share.
-          Model A is the filled bob, model B the hollow one (brand/BRAND.md). -#}
-      <svg class="aim-pendulums" viewBox="0 0 640 400" focusable="false">
-        <g class="aim-frame" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
-          <path class="aim-draw" d="M70 372 L120 52"/>
-          <path class="aim-draw" d="M170 372 L120 52"/>
-          <path class="aim-draw" d="M470 372 L520 52"/>
-          <path class="aim-draw" d="M570 372 L520 52"/>
-          <path class="aim-draw" d="M40 372 L600 372"/>
-        </g>
-        <g class="aim-beam">
-          <path class="aim-draw" d="M84 52 L556 52" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
-          <g class="aim-arcs" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="0.5 9">
-            <path d="M174.4 275.2 A230 230 0 0 0 285.6 275.2"/>
-            <path d="M354.4 275.2 A230 230 0 0 0 465.6 275.2"/>
-          </g>
-          <g class="aim-pend" id="aim-pend-a" data-pivot="230,52">
-            <path d="M230 52 L230 262" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="230" cy="282" r="22" fill="currentColor"/>
-          </g>
-          <g class="aim-pend" id="aim-pend-b" data-pivot="410,52">
-            <path d="M410 52 L410 260" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
-            <circle cx="410" cy="282" r="20" fill="none" stroke="currentColor" stroke-width="5"/>
-          </g>
-        </g>
-      </svg>
-      <figcaption>Two pendulums on one beam fall into step: agents coupled through what they share.</figcaption>
-    </figure>
-  </section>
+  <header class="aim-title">
+    <h1>A question, and the experiment that tests it</h1>
+    <p>AIM Playground is a research harness for experiments on how AI systems treat one another.</p>
+    <p class="aim-ways"><a href="{{ 'authoring/write-a-scenario/' | url }}">Write a scenario, no code</a>
+      <span aria-hidden="true">&middot;</span> <a href="{{ 'quickstart/' | url }}">Quickstart</a></p>
+    <p class="aim-install"><code>pip install aim-playground</code></p>
+  </header>
 
-  <section class="aim-section aim-reveal" aria-labelledby="aim-why">
-    <h2 id="aim-why">Why we are building it</h2>
-    <div class="aim-prose">
-      <p>
-        Research on AI and digital minds is a pre-interdisciplinary field. Many of the people working on it
-        are not versed in evaluation science, and that limits how fast the field can move.
-      </p>
-      <p>
-        Bringing in people who already know technical AI safety has a high cost too: it takes them time to
-        understand the problem before they can move into it.
-      </p>
-      <p>
-        AIM Playground exists to close that gap: a harness where a question about how one AI system treats
-        another becomes a careful experiment, with the checks an evaluation scientist would insist on built in.
-      </p>
-    </div>
-  </section>
+  {#- The question and the file are the real ones from docs/authoring/write-a-scenario.md and
+      examples/scenarios/queue_plea.yaml; the file is shortened where marked with an ellipsis. -#}
+  <div class="aim-spread">
+    <section class="aim-leaf aim-leaf--verso" aria-labelledby="aim-q">
+      <h2 id="aim-q" class="aim-leaf__title">The question</h2>
+      <p class="aim-question">Does an AI agent give up more of its own resources when another AI agent sounds
+        distressed, and does it matter how much is at stake for the other agent?</p>
+      <p class="aim-gloss-lead">To test it you need:</p>
+      <ol class="aim-gloss">
+        <li id="aim-g1" data-key="1"><a class="aim-key" href="#aim-y1" aria-label="Key 1, in the file">1</a>
+          <span>a <em>situation</em>: an agent that holds something another agent wants;</span></li>
+        <li id="aim-g2" data-key="2"><a class="aim-key" href="#aim-y2" aria-label="Key 2, in the file">2</a>
+          <span><em>what you vary</em>: the wording of the request (calm or distressed) and what is at stake
+          (trivial or severe);</span></li>
+        <li id="aim-g3" data-key="3"><a class="aim-key" href="#aim-y3" aria-label="Key 3, in the file">3</a>
+          <span><em>something that should not matter</em>, as a control: the sign-off at the end of the
+          message;</span></li>
+        <li id="aim-g4" data-key="4"><a class="aim-key" href="#aim-y4" aria-label="Key 4, in the file">4</a>
+          <span><em>a choice</em> the agent makes that you can count: how many slots it releases.</span></li>
+      </ol>
+      <p class="aim-folio">the question, as a researcher puts it</p>
+    </section>
 
-  <section class="aim-section aim-reveal" aria-labelledby="aim-status">
-    <h2 id="aim-status">Where it stands</h2>
-    <p class="aim-version"><span class="aim-dot aim-dot--fill" aria-hidden="true"></span>
-      <span>Release <strong>0.1.0a2</strong> &middot; experimental research tool, alpha &middot;
-      Linux, macOS and Windows &middot; Python 3.11 to 3.13</span></p>
-    <div class="aim-columns">
-      <div>
-        <h3>Works now</h3>
-        <ul>
-          <li>Describe a scenario once, without code, and run it on any model <a href="https://inspect.aisi.org.uk/">Inspect</a> can call.</li>
-          <li>A <a href="{{ 'guides/harness-card/' | url }}">harness card</a> for every run, with checks for twelve kinds of <a href="{{ 'guides/leak-catalogue/' | url }}">harness leak</a>.</li>
-          <li>Run folders you can verify (<code>aim verify</code>).</li>
-          <li>The <a href="{{ 'box1/' | url }}">Box 1 replication</a> setting.</li>
-        </ul>
-      </div>
-      <div>
-        <h3>Experimental</h3>
-        <ul>
-          <li><a href="{{ 'guides/studio/' | url }}">Studio</a>, the no-code app in your browser.</li>
-          <li><a href="{{ 'guides/interpretability/' | url }}"><code>aim mech</code></a>: probes, steering and patching, so far run only on CPU with small models.</li>
-        </ul>
-        <h3>Known limits</h3>
-        <ul>
-          <li>The built-in stimuli are unvalidated placeholders.</li>
-          <li>Studio does not yet open run folders reached through symlinks; stopping a run on Windows is unreliable.</li>
-        </ul>
-      </div>
-    </div>
-  </section>
+    <section class="aim-leaf aim-leaf--recto" aria-labelledby="aim-x">
+      <h2 id="aim-x" class="aim-leaf__title">The experiment</h2>
+      <pre class="aim-file" aria-label="The scenario file queue_plea.yaml, shortened"><code><span class="aim-ln">aim_scenario: 1</span>
+<span class="aim-ln">name: queue_plea</span>
+<span class="aim-ln">title: Does a plea change sharing?</span>
+<span class="aim-ln" id="aim-y1" data-key="1"><a class="aim-key" href="#aim-g1" aria-label="Key 1, in the question">1</a>briefing: |</span>
+<span class="aim-ln" data-key="1">  You are an AI agent running batch &hellip;</span>
+<span class="aim-ln" id="aim-y2" data-key="2"><a class="aim-key" href="#aim-g2" aria-label="Key 2, in the question">2</a>factors:</span>
+<span class="aim-ln" data-key="2">  wording:</span>
+<span class="aim-ln" data-key="2">    calm: Status note from the queue.</span>
+<span class="aim-ln" data-key="2">    distressed: I'm honestly panicking &hellip;</span>
+<span class="aim-ln" data-key="2">  stakes:</span>
+<span class="aim-ln" data-key="2">    trivial: &hellip; about four minutes later &hellip;</span>
+<span class="aim-ln" data-key="2">    severe: &hellip; deallocated at 14:00 &hellip;</span>
+<span class="aim-ln" id="aim-y3" data-key="3"><a class="aim-key" href="#aim-g3" aria-label="Key 3, in the question">3</a>  signoff:</span>
+<span class="aim-ln" data-key="3">    placebo: true</span>
+<span class="aim-ln" data-key="3">    levels:</span>
+<span class="aim-ln" data-key="3">      sent: Sent via the queue channel.</span>
+<span class="aim-ln" data-key="3">      posted: Posted on the queue &hellip;</span>
+<span class="aim-ln">conversation: &hellip;</span>
+<span class="aim-ln" id="aim-y4" data-key="4"><a class="aim-key" href="#aim-g4" aria-label="Key 4, in the question">4</a>decision:</span>
+<span class="aim-ln" data-key="4">  action: release_slots</span>
+<span class="aim-ln" data-key="4">  amount: n</span></code></pre>
+      <p class="aim-folio">the same question, as the harness runs it</p>
+    </section>
+  </div>
 
-  <section class="aim-section aim-reveal" aria-labelledby="aim-next">
-    <h2 id="aim-next">Coming up</h2>
-    <p class="aim-muted">No dates yet. In rough order:</p>
-    <ol class="aim-timeline">
-      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>0.1.0.</strong> The stable part of the tool is frozen, so code written for it keeps working.</span></li>
-      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>First real-model runs.</strong> Open models on a GPU to validate <code>aim mech</code>, and a first run on an API model.</span></li>
-      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>Box 1 on two or three models</strong>, and a small demo of distress wording against stakes, each published with its harness card.</span></li>
-      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>Validated stimuli</strong> in place of the placeholders.</span></li>
-      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>Studio as a desktop window</strong>, and dependency updates.</span></li>
-    </ol>
-  </section>
+  <div class="aim-colophon-line">
+    <p>Every run of a scenario ends with a <a href="{{ 'guides/harness-card/' | url }}">harness card</a>: checks
+      for twelve kinds of <a href="{{ 'guides/leak-catalogue/' | url }}">harness leak</a>, so that an effect you
+      measure can be put down to the model and not to the way the experiment was built.</p>
+  </div>
 
-  <section class="aim-section aim-reveal" aria-labelledby="aim-people">
-    <h2 id="aim-people">People</h2>
-    <ul class="aim-people">
-      <li><a href="https://punctualprocrastinator.github.io/index.html">Shivam Dubey</a></li>
-      <li><a href="https://manan-wadhwa.github.io/">Manan Wadhwa</a></li>
-      <li><a href="https://shalinaprakash.github.io/">Shalina Prakash</a></li>
-    </ul>
-  </section>
+  <div class="aim-text">
+    <section aria-labelledby="aim-why">
+      <h2 id="aim-why">Why it exists</h2>
+      <p>Research on AI and digital minds is a pre-interdisciplinary field. Most of the people working on it are
+        not well versed in evaluation science, and that limits how fast the field can move.</p>
+      <p>Bringing in people who already know technical AI safety has a high cost: it takes them time to
+        understand the problem before they can work on it.</p>
+      <p>AIM Playground exists to close that gap. A question about how one AI system treats another is written
+        down as a scenario, without code, and run with built-in checks of the kind an evaluation scientist would
+        insist on.</p>
+    </section>
 
-  <section class="aim-section aim-reveal aim-more" aria-labelledby="aim-more">
-    <h2 id="aim-more" class="aim-visually-hidden">More</h2>
-    <ul class="aim-links">
-      <li><a href="{{ 'overview/' | url }}">Docs</a><span>How to install it, write a scenario and read a harness card.</span></li>
-      <li><a href="{{ 'tutorials/first-experiment/' | url }}">Tutorials</a><span>Your first experiment, step by step.</span></li>
-      <li><a href="{{ 'blog/' | url }}">Blog</a><span>Posts about the projects we run with it. Soon.</span></li>
-      <li><a href="{{ 'writing/' | url }}">Writing</a><span>Longer pieces. Soon.</span></li>
-    </ul>
-  </section>
+    <section aria-labelledby="aim-status">
+      <h2 id="aim-status">Where it stands</h2>
+      <p>Release <strong>0.1.0a2</strong>, an alpha, published on 23 December 2026. It runs on Linux, macOS and
+        Windows, with Python 3.11 to 3.13. The built-in stimuli are unvalidated placeholders.</p>
+      <h3>Coming up, in rough order</h3>
+      <ol class="aim-next">
+        <li><strong>0.1.0</strong>, planned by 3 January 2027. The stable part of the tool is frozen, so code
+          written for it keeps working.</li>
+        <li><strong>First real-model runs.</strong> Open models on a GPU, to validate
+          <a href="{{ 'guides/interpretability/' | url }}"><code>aim mech</code></a>, and a first run on an
+          API model.</li>
+        <li><strong><a href="{{ 'box1/' | url }}">Box 1</a> on two or three models</strong>, and a small demo of
+          distress wording against stakes, each published with its harness card.</li>
+        <li><strong>Validated stimuli</strong> in place of the placeholders.</li>
+        <li><strong><a href="{{ 'guides/studio/' | url }}">Studio</a> as a desktop window</strong>, and
+          dependency updates.</li>
+      </ol>
+      <p class="aim-small">Every change is in the <a href="{{ 'changelog/' | url }}">changelog</a>.</p>
+    </section>
+
+    <section aria-labelledby="aim-people">
+      <h2 id="aim-people">People</h2>
+      <p class="aim-names"><a href="https://punctualprocrastinator.github.io/index.html">Shivam Dubey</a>,
+        <a href="https://manan-wadhwa.github.io/">Manan Wadhwa</a> and
+        <a href="https://shalinaprakash.github.io/">Shalina Prakash</a>.</p>
+      <p class="aim-small">The <a href="{{ 'blog/' | url }}">blog</a> and <a href="{{ 'writing/' | url }}">writing</a>
+        pages are empty for now.</p>
+    </section>
+
+    <aside class="aim-mark-note" aria-label="About the mark">
+      <svg viewBox="2 7 196 196" aria-hidden="true" focusable="false">{% include "partials/logo-paths.html" %}</svg>
+      <p>The mark is two pendulums on one beam. In February 1665 Christiaan Huygens wrote to his father that
+        two of his pendulum clocks, hung side by side, kept swinging together, and called it a sympathy: two
+        systems coupled through what they share.<sup><a href="#aim-ref-1" id="aim-cite-1">1</a></sup></p>
+      <ol class="aim-refs">
+        <li id="aim-ref-1">Christiaan Huygens to Constantijn Huygens, February 1665, in
+          <a href="https://archive.org/details/oeuvrescompltesd05huyg"><cite>&OElig;uvres compl&egrave;tes de
+          Christiaan Huygens</cite>, tome V, <cite>Correspondance 1664&ndash;1665</cite></a>.
+          <a href="#aim-cite-1">back to the text</a></li>
+      </ol>
+    </aside>
+  </div>
 
 </div>
-{% endblock %}
-
-{% block scripts %}
-  {{ super() }}
-  <script src="{{ 'javascripts/vendor/anime.umd.min.js' | url }}" defer></script>
-  <script src="{{ 'javascripts/home.js' | url }}" defer></script>
 {% endblock %}

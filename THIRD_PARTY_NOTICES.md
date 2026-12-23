@@ -381,16 +381,20 @@ docs never load fonts from a CDN. They are not code and do not fall under SPEC �
 list; the OFL allows bundling them with software under any licence, unmodified, with the licence.
 Each folder that holds the fonts holds the full licence text next to them (`OFL-*.txt`).
 
-- Files: `src/aim_playground/studio/static/fonts/*.woff2` and the same files in
-  `docs/stylesheets/fonts/`. Latin subsets only, as published; not modified.
-- Source: the npm packages `@fontsource/eb-garamond` 5.3.1 (500, 500 italic),
+- Studio: `src/aim_playground/studio/static/fonts/*.woff2`. Latin subsets only, as published; not
+  modified. Source: the npm packages `@fontsource/eb-garamond` 5.3.1 (500, 500 italic),
   `@fontsource/ibm-plex-sans` 5.3.1 (400, 500, 600) and `@fontsource/ibm-plex-mono` 5.3.2
   (400, 500), files `files/<family>-latin-<weight>-<style>.woff2`; fetched 2026-12-22 from
   registry.npmjs.org (byte-identical to the tarballs).
+- Docs site: `docs/stylesheets/fonts/*.woff2`. Gentium Book Plus (400, 400 italic, 700) from the npm
+  package `@fontsource/gentium-book-plus` 5.3.1, fetched 2026-12-23 from registry.npmjs.org, and the
+  same IBM Plex Mono files as the studio. Latin subsets only, unmodified.
 - EB Garamond: Copyright 2017 The EB Garamond Project Authors
   (https://github.com/octaviopardo/EBGaramond12). Licence: OFL-1.1, `OFL-EB-Garamond.txt`.
 - IBM Plex Sans: Copyright 2019 IBM Corp. Licence: OFL-1.1, `OFL-IBM-Plex-Sans.txt`.
 - IBM Plex Mono: Copyright 2017 IBM Corp. Licence: OFL-1.1, `OFL-IBM-Plex-Mono.txt`.
+- Gentium Book Plus: Copyright (c) 2003-2022 SIL International. Licence: OFL-1.1,
+  `OFL-Gentium-Book-Plus.txt`.
 - Reserved font names: none are used for a modified font (the files are unmodified).
 ## Design references (no code copied)
 
@@ -422,9 +426,3 @@ needed; they are credited here, in the module docstrings and in SPEC.md §6.4.
 <full licence text>
 ```
 -->
-
-## anime.js (docs site homepage only)
-
-- Files: `docs/javascripts/vendor/anime.umd.min.js` (unmodified), licence next to it in `LICENSE-animejs.txt`.
-- Source: the npm package `animejs` 5.1.0, © Julian Garnier, MIT licence.
-- Used only by the documentation site's homepage (`docs/javascripts/home.js`); not part of the Python package.

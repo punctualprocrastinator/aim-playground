@@ -3,8 +3,11 @@
 The rules for `aim studio` and the documentation site. The mark (`huygens/`) stays as drawn; the
 rest of the identity is built around it. Values here are the source; the studio's
 `src/aim_playground/studio/static/css/tokens.css` and the docs' `docs/stylesheets/aim.css` apply
-them, and `tests/studio/test_studio_brand.py` checks that both files match this table and pass
+them, and `tests/studio/test_studio_brand.py` checks that each file matches its table and passes
 WCAG AA.
+
+Since 23 December 2026 the documentation site has its own type and palette (see "The docs site"
+below); the studio keeps the type and palette in the next two sections until it is brought over.
 
 ## Idea
 
@@ -74,21 +77,39 @@ glassmorphism or glow halos; a coloured stripe down one side of a box; emoji or 
 as icons (one SVG set, one stroke width); modals for tasks that do not need them; hero metrics;
 grey text on coloured surfaces.
 
-## Docs
+## The docs site
 
-mkdocs-material with two schemes (paper `default`, ink `slate`) and a toggle, mapped to the
-tokens in `docs/stylesheets/aim.css`; `theme.font: false` with Plex Sans and Plex Mono
-self-hosted; h1 and h2 in EB Garamond; the mark inline as the logo (it takes the text colour);
-the measure kept at 65–75 characters.
+The site is set like a parallel-text edition, the kind of book that prints a text on the left page and
+its translation on the right. The homepage (`docs/overrides/home.html`) is that spread: a research
+question on the left leaf, the scenario file that tests it on the right, keyed 1 to 4 with green
+marginal numerals, as an edition keys its notes. Hovering, focusing or following a key lights the matching
+passage on both leaves (CSS only; the page uses no JavaScript and has no animation). The filled and hollow
+coupled pair stays a studio device for comparing two models.
 
-The docs homepage (`docs/overrides/home.html`) is the one place the pendulums move at full size: the
-two bobs start out of step and fall into step through the beam (anime.js, self-hosted), with a gentle
-rise-in for sections. It is all off under `prefers-reduced-motion` and without JavaScript, and it pauses
-when the hero is off screen.
+Type: Gentium Book Plus (SIL, OFL; 400, 400 italic, 700) for all text and headings, small caps for leaf
+titles; IBM Plex Mono (400, 500) for code only. Self-hosted in `docs/stylesheets/fonts/`.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--canvas` | `#F7F8F5` | `#111513` |
+| `--surface` | `#FFFFFF` | `#181E1B` |
+| `--text` | `#17191A` | `#E7ECE8` |
+| `--text-muted` | `#575E5A` | `#A3ADA7` |
+| `--rule` | `#D3D8D1` | `#2D3631` |
+| `--action` (bookcloth green: links, keys, focus) | `#1E5A44` | `#8FC9AA` |
+| `--on-action` | `#FFFFFF` | `#111513` |
+| `--info` | `#2F5383` | `#9DB4D6` |
+| `--state-success` | `#2F6B3A` | `#6FB07A` |
+| `--state-warning` | `#80540A` | `#E0A84A` |
+| `--state-error` | `#A3341F` | `#E8765A` |
+
+mkdocs-material with two schemes (`default`, `slate`) and a toggle; `theme.font: false`; the mark inline
+as the logo (it takes the text colour); the measure kept at 65 to 75 characters. No buttons, cards or
+capitalised labels on the homepage: links in the text, a running head with the release and its date.
 
 ## Checks
 
 - Every text and state colour passes WCAG AA (4.5:1) on the canvas and the surface, in both
-  themes; focus rings are at least 3:1. Computed from the token file by
+  themes, for the studio and the docs; focus rings are at least 3:1. Computed from the token files by
   `tests/studio/test_studio_brand.py`.
 - Screenshots of every studio screen in both themes: `docs/assets/studio/`.
