@@ -1,0 +1,15 @@
+# gitleaks config: the default rules, plus an allowlist for the fake credentials that tests and doctests plant
+# on purpose to prove redaction works. Every allowed line is a fixture; real keys never live in this repository.
+title = "AIM Playground"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake keys planted by tests and doctests (redaction fixtures)"
+regexTarget = "line"
+regexes = [
+  '''aimtest''',                                   # tests/security, tests/hygiene: sk-*-aimtest-*, hf_aimtest*
+  '''Bearer abcdefghijk123''',                     # provenance.redact_text doctest
+  '''SmolLM2-135M-Instruct tokenizer files''',     # tests/_gen_catalogue.py: a description, not a key
+]

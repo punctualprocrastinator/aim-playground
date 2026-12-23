@@ -9,7 +9,7 @@ change to `pyproject.toml` ranges, `uv.lock` or the CI matrix.
 | Thing | Supported range | Tested | Notes |
 |---|---|---|---|
 | Python | 3.11, 3.12, 3.13 (`requires-python = ">=3.11"`) | all three, on Linux, macOS and Windows | Floor follows Inspect (owner decision, 2026-12-14) |
-| inspect-ai | `>=0.3.297,<0.4` | min **0.3.297**, locked **0.3.297** (`uv.lock`), latest (non-blocking) | On 2026-12-14 the newest release on PyPI is 0.3.297, so min = locked = latest |
+| inspect-ai | `>=0.3.297,<0.4` | min **0.3.297**, locked **0.3.297** (`uv.lock`), latest (non-blocking) | min and locked are 0.3.297 (the newest release on 2026-12-14). Latest seen by CI: **0.3.298** (2026-12-23; full suite passes) |
 | pydantic | `>=2.13,<3` | locked 2.14.4 | Floor from inspect-ai 0.3.297's own metadata |
 | PyYAML | `>=6` | locked 6.0.4 | Arrives with Inspect |
 | click | `>=8.1.3` | locked 8.5.1 | Floor from inspect-ai 0.3.297's own metadata |
