@@ -19,6 +19,9 @@ A fix release of the 0.1.0a1 alpha; nothing else changed.
   picked a development httpx (1.0.dev6), which no longer installs httpcore, and Inspect's import failed
   (`No module named 'httpcore'`). The core now requires `httpx<1`, a guard for Inspect, removed once Inspect
   declares httpcore or supports httpx 1.
+
+### Changed
+
 - The install docs say `pip install aim-playground` (with no final release yet, pip picks the alpha, with stable
   dependencies) or the exact version, and never `--pre`. Install hints in error messages and `aim doctor` name
   the exact version while the release is a pre-release, and the bare name after it.
@@ -27,8 +30,8 @@ A fix release of the 0.1.0a1 alpha; nothing else changed.
 
 ## [0.1.0a1] - 2026-12-23
 
-**Known issue:** `pip install --pre aim-playground` breaks Inspect's import (a development httpx); install
-0.1.0a2, or `"aim-playground==0.1.0a1"` without `--pre`.
+**Known issue in 0.1.0a1, fixed in 0.1.0a2:** `pip install --pre aim-playground` broke Inspect's import (a
+development httpx); without `--pre`, `"aim-playground==0.1.0a1"` installs correctly.
 
 First public release: an **experimental research tool, alpha**. It is a pre-release of `0.1.0`, and the 0.1.0
 surface below ("Stable surface at 0.1.0") is what `0.1.0` will freeze. Everything added after the 0.1.0 freeze is
