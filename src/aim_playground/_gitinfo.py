@@ -3,10 +3,11 @@
 The core package never starts processes (SEC-001), so provenance reads ``.git`` directly:
 ``HEAD`` (a ref or a detached commit), loose refs and ``packed-refs`` for the commit, and the
 index (versions 2 and 3) for the dirty flag. A tracked file counts as changed when it is
-missing or its size or git blob hash differs from the index. Changes staged in the index but
-not committed are not seen (that needs the commit's tree objects); `GitState.dirty` is then
-False although ``git status`` would list them. An unreadable or version-4 index gives
-``dirty=None`` (unknown).
+missing or its size or git blob hash differs from the index (a CRLF checkout of an LF blob, as
+``core.autocrlf`` makes on Windows, counts as unchanged, as git counts it). Changes staged in
+the index but not committed are not seen (that needs the commit's tree objects);
+`GitState.dirty` is then False although ``git status`` would list them. An unreadable or
+version-4 index gives ``dirty=None`` (unknown).
 """
 
 from __future__ import annotations
@@ -91,11 +92,22 @@ def head_commit(gitdir: Path) -> str | None:
     return None
 
 
-def _blob_sha1(path: Path) -> str:
-    data = path.read_bytes()
+def _sha1_blob(data: bytes) -> str:
     digest = hashlib.sha1(b"blob %d\0" % len(data), usedforsecurity=False)
     digest.update(data)
     return digest.hexdigest()
+
+
+def _matches(path: Path, sha: str) -> bool:
+    """Whether the file's content is the indexed blob `sha`.
+
+    With ``core.autocrlf`` (the default on Windows) git stores LF in the blob and checks files
+    out with CRLF, and judges them unchanged: so does this, comparing the CRLF -> LF form too.
+    """
+    data = path.read_bytes()
+    if _sha1_blob(data) == sha:
+        return True
+    return b"\r\n" in data and _sha1_blob(data.replace(b"\r\n", b"\n")) == sha
 
 
 def worktree_dirty(root: Path, gitdir: Path) -> bool | None:
@@ -126,7 +138,9 @@ def worktree_dirty(root: Path, gitdir: Path) -> bool | None:
             file = root / name
             if not file.is_file():
                 return True
-            if file.stat().st_size != size or _blob_sha1(file) != sha:
+            # The index's size is the working file's (CRLF included), so a size change is a
+            # change; ctime, inode, uid and gid are not compared (Windows leaves them 0).
+            if file.stat().st_size != size or not _matches(file, sha):
                 return True
     except (struct.error, ValueError, OSError):
         return None

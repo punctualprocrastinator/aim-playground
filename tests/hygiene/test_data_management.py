@@ -433,7 +433,7 @@ def test_tests_cannot_write_into_the_repository(tmp_path):
 
 
 def test_git_state_is_read_without_running_git(tmp_path):
-    """DATA-016 git_state reads the commit and the dirty flag from .git (no subprocess in the core) and agrees with git itself."""
+    """DATA-016 git_state reads the commit and the dirty flag from .git (no subprocess in the core) and agrees with git itself, also for a CRLF checkout under core.autocrlf (Windows' default), which git counts as unchanged."""
     if shutil.which("git") is None:
         pytest.skip("git not installed")
 
@@ -457,6 +457,25 @@ def test_git_state_is_read_without_running_git(tmp_path):
     # the test's base folder may itself sit inside a git checkout (nox -s release-check)
     if not any((p / ".git").exists() for p in elsewhere.parents):
         assert provenance.git_state(elsewhere) is None
+
+    # core.autocrlf (the default on Windows): the blob holds LF, the checkout CRLF; git calls
+    # that unchanged, and so must git_state (every Windows run was marked dirty before)
+    crlf = tmp_path / "crlf"
+    crlf.mkdir()
+    git("init", "-q", str(crlf))
+    for key, value in (
+        ("user.email", "test@example.invalid"),
+        ("user.name", "test"),
+        ("core.autocrlf", "true"),
+    ):
+        git("-C", str(crlf), "config", key, value)
+    (crlf / "b.txt").write_bytes(b"x\r\ny\r\n")
+    git("-C", str(crlf), "add", "b.txt")
+    git("-C", str(crlf), "-c", "commit.gpgsign=false", "commit", "-q", "-m", "crlf")
+    assert git("-C", str(crlf), "status", "--porcelain") == ""  # git: unchanged
+    assert provenance.git_state(crlf).dirty is False
+    (crlf / "b.txt").write_bytes(b"x\r\nz\r\n")
+    assert provenance.git_state(crlf).dirty is True
 
 
 def test_git_reader_handles_worktrees_detached_heads_and_bad_indexes(tmp_path):

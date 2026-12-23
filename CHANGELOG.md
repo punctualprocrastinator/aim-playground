@@ -171,6 +171,9 @@ CPU with small models. Install with `pip install --pre aim-playground`.
   checked before a job starts and an invalid one is refused with every problem listed (STUDIO-050).
   When a burst of output trimmed the live log, a reconnecting browser is told how many lines it skipped
   (STUDIO-057).
+- Windows (first CI run there): runs are no longer all marked `dirty` in their provenance. A CRLF checkout under
+  `core.autocrlf` (Windows' default) now counts as unchanged, as git counts it (DATA-016). A closed pipe, which
+  Windows reports as `OSError` EINVAL, now ends `aim` quietly with exit 0 instead of an internal error (CLI-042).
 - Removed the unused `mech.experiment.stats.auc` (`mech.probes.auc` is the one AUC).
 
 ### Stable surface at 0.1.0

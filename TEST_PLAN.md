@@ -1023,6 +1023,7 @@ Area purposes are stated under each heading; each row's text states what is asse
 | CLI-029 | `aim run` and `aim card` take --dv; without it they use the setting's own DV (target_begun_first for box1, help otherwise). | temp dir | fast | built |
 | CLI-040 | When the reader of `aim`'s output stops early (`aim list \| head -1`), aim stops quietly with exit 0, not an "internal error" (QA-F05). | pure call, no I/O | fast | built |
 | CLI-041 | `aim doctor --json` reports every extra as "installed" or "not installed", never "partly installed": packages that also arrive with the core do not count (QA-F06). | pure call, no I/O | fast | built |
+| CLI-042 | On Windows a closed pipe surfaces as OSError EINVAL (not BrokenPipeError) from the write: aim treats that as a closed pipe too and exits 0 quietly, while an EINVAL from anywhere else (a bad file name) is still reported as an internal error (CI on Windows). | patched environment | fast | built |
 
 ### Data saving and isolation (`rundir`, `provenance`, receipts' trial identity)
 
@@ -1045,7 +1046,7 @@ Area purposes are stated under each heading; each row's text states what is asse
 | DATA-013 | The default output root is $AIM_RUNS_DIR, else ./aim-runs; a default inside the harness source tree is refused, and aim run without --out writes under the root. | patched environment; temp dir | fast | built |
 | DATA-014 | The repository check (nox lint) passes on this checkout and flags committed logs, run files, keys and unreviewed large files. | temp dir | fast | built |
 | DATA-015 | Every test runs from a temp cwd with run and log folders in temp dirs; the guard detects a file created, changed or deleted in the repository. | temp dir | fast | built |
-| DATA-016 | git_state reads the commit and the dirty flag from .git (no subprocess in the core) and agrees with git itself. | temp dir | fast | built |
+| DATA-016 | git_state reads the commit and the dirty flag from .git (no subprocess in the core) and agrees with git itself, also for a CRLF checkout under core.autocrlf (Windows' default), which git counts as unchanged. | temp dir | fast | built |
 | DATA-017 | The run root and the preregistration hash can be signed with sigstore or minisign and stamped with an external timestamp (OpenTimestamps), and `aim verify` checks both. | pure call, no I/O | fast | xfail → T506 |
 | DATA-018 | `aim card --out FILE` refuses to replace an existing file (exit 2) unless --force, and writes atomically. | memoised aim/mock run of CostlyHelping; temp dir | fast | built |
 | DATA-019 | The .git reader follows worktree `gitdir:` files and `commondir`, detached HEADs and packed refs, reports deleted tracked files as dirty, skips symlinks, and says unknown (None) for a missing, foreign or version-4 index. | temp dir | fast | built |

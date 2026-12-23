@@ -414,7 +414,8 @@ def test_settings(studio, tmp_path):
     )
     assert put.status_code == 200 and put.json()["settings"]["default_epochs"] == 3
     stored = (studio.workspace / "config" / "studio.json").read_text(encoding="utf-8")
-    assert "sk-x" not in stored and str(prices) in stored
+    # JSON escapes the backslashes of a Windows path: compare with the path as JSON writes it
+    assert "sk-x" not in stored and json.dumps(str(prices))[1:-1] in stored
     assert (
         studio.client.put(
             "/api/settings", json={"prices_file": str(tmp_path / "none.yaml")}

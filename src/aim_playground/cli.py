@@ -20,6 +20,7 @@ shows it.
 from __future__ import annotations
 
 import contextlib
+import errno
 import json
 import os
 import platform
@@ -30,7 +31,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, entry_points, metadata, requires, version
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import click
 import yaml
@@ -88,12 +89,30 @@ def _say(text: str = "", *, err: bool = False) -> None:
     click.echo(text, err=err)
 
 
+_WRITERS = frozenset({"echo", "secho", "_say", "write", "flush", "invoke"})
+
+
+def _closed_pipe(error: OSError) -> bool:
+    """Whether `error` means the reader of stdout went away (`aim list | head`).
+
+    POSIX raises BrokenPipeError. Windows raises OSError EINVAL (or EPIPE) from the write
+    instead; EINVAL counts only when it came from writing output, since Windows also uses
+    it for e.g. a file name it cannot have.
+    """
+    if isinstance(error, BrokenPipeError) or error.errno == errno.EPIPE:
+        return True
+    frames = traceback.extract_tb(error.__traceback__)
+    return error.errno == errno.EINVAL and bool(frames) and frames[-1].name in _WRITERS
+
+
 class _AimGroup(click.Group):
     """Turns errors into plain messages and the documented exit codes."""
 
     def invoke(self, ctx: click.Context) -> Any:
         try:
-            return super().invoke(ctx)
+            result = super().invoke(ctx)
+            sys.stdout.flush()  # here, not at exit: a closed pipe is then handled below
+            return result
         except (click.exceptions.Exit, click.ClickException, click.Abort):
             raise
         except _Exit as stop:
@@ -108,7 +127,9 @@ class _AimGroup(click.Group):
         except FileNotFoundError as error:
             _say(f"aim: no such file: {error.filename or error}", err=True)
             ctx.exit(EXIT_USAGE)
-        except BrokenPipeError:
+        except OSError as error:
+            if not _closed_pipe(error):
+                _internal_error(ctx, error)
             # The reader stopped reading (`aim list | head`): stop quietly, like other Unix tools.
             # Point stdout at devnull so the interpreter's final flush cannot fail again.
             with contextlib.suppress(OSError, ValueError):
@@ -116,15 +137,20 @@ class _AimGroup(click.Group):
                 os.dup2(devnull, sys.stdout.fileno())
             ctx.exit(EXIT_OK)
         except Exception as error:
-            if _debug():
-                traceback.print_exc()
-            _say(f"aim: internal error: {redact_text(str(error))}", err=True)
-            _say(
-                "Run again with `aim --debug ...` (or AIM_DEBUG=1) to see the details, and "
-                "please report it.",
-                err=True,
-            )
-            ctx.exit(EXIT_RUNTIME)
+            _internal_error(ctx, error)
+
+
+def _internal_error(ctx: click.Context, error: Exception) -> NoReturn:
+    """Report an unexpected error in plain words and exit with `EXIT_RUNTIME`."""
+    if _debug():
+        traceback.print_exc()
+    _say(f"aim: internal error: {redact_text(str(error))}", err=True)
+    _say(
+        "Run again with `aim --debug ...` (or AIM_DEBUG=1) to see the details, and please "
+        "report it.",
+        err=True,
+    )
+    ctx.exit(EXIT_RUNTIME)
 
 
 def _utf8_streams() -> None:

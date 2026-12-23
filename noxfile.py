@@ -99,8 +99,11 @@ def tests(session: nox.Session) -> None:
     versions(session)
     cov_env = {"COVERAGE_FILE": str(ROOT / ".coverage")}
     session.run(
-        "pytest", "-m", FAST, "-n", "auto", "--timeout=120",
-        "--cov=aim_playground", "--cov-report=term-missing:skip-covered", "--cov-report=xml",
+        # thread: a test stuck in blocking IO (macOS runners) is still stopped, with every
+        # thread's stack printed; --durations names the slowest tests in the CI log.
+        "pytest", "-m", FAST, "-n", "auto", "--timeout=120", "--timeout-method=thread",
+        "--durations=25", "--cov=aim_playground", "--cov-report=term-missing:skip-covered",
+        "--cov-report=xml",
         f"--cov-fail-under={COV_FAIL_UNDER}",
         *session.posargs,
         env=cov_env,

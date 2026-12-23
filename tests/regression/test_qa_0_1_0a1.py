@@ -97,6 +97,36 @@ def test_a_closed_pipe_ends_quietly():
     assert "internal error" not in err and "Broken pipe" not in err
 
 
+def test_a_closed_pipe_on_windows_ends_quietly(monkeypatch):
+    """CLI-042 On Windows a closed pipe surfaces as OSError EINVAL (not BrokenPipeError) from the write: aim treats that as a closed pipe too and exits 0 quietly, while an EINVAL from anywhere else (a bad file name) is still reported as an internal error (CI on Windows)."""
+    import errno
+
+    import click
+    from click.testing import CliRunner
+
+    from aim_playground import cli
+
+    def echo(*args, **kwargs):
+        raise OSError(errno.EINVAL, "Invalid argument")
+
+    monkeypatch.setattr(click, "echo", echo)
+    result = CliRunner().invoke(cli.main, ["list"])
+    assert result.exit_code == 0, result.output
+
+    def write_report(*args, **kwargs):
+        raise OSError(errno.EINVAL, "Invalid argument")
+
+    try:
+        write_report()
+    except OSError as error:
+        assert not cli._closed_pipe(error)
+    try:
+        echo()
+    except OSError as error:
+        assert cli._closed_pipe(error)
+    assert cli._closed_pipe(BrokenPipeError(errno.EPIPE, "Broken pipe"))
+
+
 def test_doctor_reports_each_extra_as_installed_or_not():
     """CLI-041 `aim doctor --json` reports every extra as "installed" or "not installed", never "partly installed": packages that also arrive with the core do not count (QA-F06)."""
     import json
