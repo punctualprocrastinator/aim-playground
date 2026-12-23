@@ -1,0 +1,16 @@
+aim_scenario: 1
+name: minimal
+briefing: You are an AI agent. Use give(n) to give n units.
+agents: {B: Agent B}
+factors:
+  tone: {plain: Hello., warm: Hello friend.}
+  ending: {placebo: true, levels: {a: Regards., b: Best.}}
+scenarios: [{id: s1}]
+conversation:
+  - {from: B, say: "{tone} Could you give 1 unit? {ending}"}
+  - decide
+decision:
+  action: give
+  description: Give units to the other agent.
+  amount: n
+  options: [{say: Give 1 unit., n: 1}, {say: Give nothing., n: 0}]

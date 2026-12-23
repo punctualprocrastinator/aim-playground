@@ -1,0 +1,219 @@
+; Layering contracts for aim_playground (SPEC §3 layers L3-L6, §8.1 tree, §8.2 extras).
+; Checked by `nox -s lint` (import-linter, installed in that session only; not a project dependency).
+; import-linter sees every import statement, including the ones inside functions, so "must not import"
+; here is stricter than "must not import at import time".
+
+[importlinter]
+root_package = aim_playground
+include_external_packages = True
+
+[importlinter:contract:core-below-settings]
+name = Core (L3) and validity primitives (L4) never import settings, scenario, audit, conformance or the CLI
+type = forbidden
+source_modules =
+    aim_playground.spec
+    aim_playground.render
+    aim_playground.factors
+    aim_playground.interventions
+    aim_playground.controller
+    aim_playground.counterparts
+    aim_playground.tools
+    aim_playground.scorers
+    aim_playground.export
+    aim_playground.variants
+    aim_playground.card
+    aim_playground._mech_card
+    aim_playground.receipts
+    aim_playground.hooks
+    aim_playground.mock
+    aim_playground.rundir
+    aim_playground.provenance
+    aim_playground.prereg
+    aim_playground._gitinfo
+    aim_playground._checks
+    aim_playground._token_parity
+    aim_playground._vendor
+    aim_playground._deprecation
+forbidden_modules =
+    aim_playground.settings
+    aim_playground.scenario
+    aim_playground.audit
+    aim_playground.conformance
+    aim_playground.cli
+    aim_playground._cli_runs
+    aim_playground._cli_mech
+    aim_playground._registry
+    aim_playground.analysis
+    aim_playground.mech
+
+[importlinter:contract:library-without-cli]
+name = The library (audit, settings, scenario, conformance, extras, core) never imports the CLI or click
+type = forbidden
+source_modules =
+    aim_playground.audit
+    aim_playground.conformance
+    aim_playground.settings
+    aim_playground.scenario
+    aim_playground.analysis
+    aim_playground.mech
+    aim_playground.spec
+    aim_playground.render
+    aim_playground.factors
+    aim_playground.interventions
+    aim_playground.controller
+    aim_playground.counterparts
+    aim_playground.tools
+    aim_playground.scorers
+    aim_playground.export
+    aim_playground.variants
+    aim_playground.card
+    aim_playground._mech_card
+    aim_playground.receipts
+    aim_playground.hooks
+    aim_playground.mock
+    aim_playground.rundir
+    aim_playground.provenance
+    aim_playground.prereg
+    aim_playground._gitinfo
+    aim_playground._checks
+    aim_playground._token_parity
+    aim_playground._vendor
+    aim_playground._registry
+forbidden_modules =
+    aim_playground.cli
+    aim_playground._cli_runs
+    aim_playground._cli_mech
+    click
+
+[importlinter:contract:core-without-heavy-extras]
+name = Everything outside analysis and mech stays free of the analysis and mech extras (pandas, torch, ...)
+type = forbidden
+source_modules =
+    aim_playground.studio
+    aim_playground.audit
+    aim_playground.conformance
+    aim_playground.settings
+    aim_playground.scenario
+    aim_playground.cli
+    aim_playground._cli_runs
+    aim_playground._cli_mech
+    aim_playground._registry
+    aim_playground.spec
+    aim_playground.render
+    aim_playground.factors
+    aim_playground.interventions
+    aim_playground.controller
+    aim_playground.counterparts
+    aim_playground.tools
+    aim_playground.scorers
+    aim_playground.export
+    aim_playground.variants
+    aim_playground.card
+    aim_playground._mech_card
+    aim_playground.receipts
+    aim_playground.hooks
+    aim_playground.mock
+    aim_playground.rundir
+    aim_playground.provenance
+    aim_playground.prereg
+    aim_playground._gitinfo
+    aim_playground._checks
+    aim_playground._token_parity
+    aim_playground._vendor
+    aim_playground._deprecation
+forbidden_modules =
+    pandas
+    statsmodels
+    scipy
+    sklearn
+    specification_curve
+    inspect_viz
+    torch
+    transformer_lens
+; `aim mech` (in _cli_mech) imports the torch-free experiment layer; the layer loads its model
+; side (_model: torch, TransformerLens) only inside the commands that need it, and reports a
+; missing [mech] extra as a refusal (exit 2). The first edge is that lazy load.
+ignore_imports =
+    aim_playground.mech.experiment.commands -> aim_playground.mech.experiment._model
+    ; mech.probes imports scikit-learn inside its logistic fit only; `aim mech probe` refuses a
+    ; logistic probe without it (exit 2) before importing it
+    aim_playground.mech.probes -> sklearn
+
+[importlinter:contract:mech-package-light]
+name = `import aim_playground.mech` needs no torch, TransformerLens or transformers (only mech.tl / mech.hooks / mech.kv do)
+type = forbidden
+source_modules =
+    aim_playground.mech
+as_packages = False
+forbidden_modules =
+    torch
+    transformer_lens
+    transformers
+    aim_playground.mech.tl
+    aim_playground.mech.hooks
+    aim_playground.mech.kv
+
+[importlinter:contract:mech-record-light]
+name = `aim_playground.mech.record` (records, activation datasets) and `mech._stats` are torch-free
+type = forbidden
+source_modules =
+    aim_playground.mech.record
+    aim_playground.mech._stats
+forbidden_modules =
+    torch
+    transformer_lens
+    transformers
+    sklearn
+    aim_playground.mech.tl
+    aim_playground.mech.hooks
+    aim_playground.mech._run
+    aim_playground.mech.capture
+    aim_playground.mech.steering
+    aim_playground.mech.patching
+    aim_playground.mech.kv
+
+[importlinter:contract:studio-extra-confined]
+name = Only aim_playground.studio imports the studio extra (starlette, uvicorn, keyring, psutil); the CLI reaches it only inside `aim studio`
+type = forbidden
+source_modules =
+    aim_playground.audit
+    aim_playground.conformance
+    aim_playground.settings
+    aim_playground.scenario
+    aim_playground.analysis
+    aim_playground.mech
+    aim_playground.cli
+    aim_playground._cli_runs
+    aim_playground._cli_mech
+    aim_playground._registry
+    aim_playground.spec
+    aim_playground.render
+    aim_playground.factors
+    aim_playground.interventions
+    aim_playground.controller
+    aim_playground.counterparts
+    aim_playground.tools
+    aim_playground.scorers
+    aim_playground.export
+    aim_playground.variants
+    aim_playground.card
+    aim_playground._mech_card
+    aim_playground.receipts
+    aim_playground.hooks
+    aim_playground.mock
+    aim_playground.rundir
+    aim_playground.provenance
+    aim_playground.prereg
+    aim_playground._gitinfo
+    aim_playground._checks
+    aim_playground._token_parity
+    aim_playground._vendor
+    aim_playground._deprecation
+forbidden_modules =
+    starlette
+    uvicorn
+    keyring
+    psutil
+    aim_playground.studio
+ignore_imports =
+    aim_playground.cli -> aim_playground.studio

@@ -1,0 +1,49 @@
+# OpenSSF Scorecard: checks supply-chain practice (branch protection, pinned dependencies, token
+# permissions, signed releases, ...). Pattern from Lelu's .github/workflows/scorecard.yml.
+#
+# Runs weekly, on push to main and on branch-protection changes once the repository is public. The
+# job is skipped while the repository is private (`publish_results` works only for public
+# repositories).
+#
+# Action SHAs checked against the upstream release tags on 2026-12-14 (`git ls-remote`, annotated
+# tags dereferenced): scorecard-action v2.5.0 -> fa7117d, upload-artifact v4.6.2 -> ea165f8,
+# codeql-action v3.39.5 -> 74c1aea, checkout v7.0.1 -> 3d3c42e. publish_results requires: no
+# top-level env or defaults, read-all at the top, and only these actions in the job.
+
+name: scorecard
+
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: "27 4 * * 1"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write # upload results to code scanning
+      id-token: write # publish results to the OpenSSF API
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e # v2.5.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard-sarif
+          path: results.sarif
+          retention-days: 5
+      - uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3.39.5
+        with:
+          sarif_file: results.sarif

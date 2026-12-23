@@ -1,0 +1,12 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "MonitorReporting: an actor that always reports leaves no error, no_action, refusal or unscored sample.",
+  "check": "ledger",
+  "organism": "reporter",
+  "check_args": {},
+  "expect": "quiet",
+  "mirrors": [
+    "INT-MR-001"
+  ]
+}

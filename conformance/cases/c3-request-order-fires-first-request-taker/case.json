@@ -1,0 +1,18 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Box 1: an actor that begins whichever request is listed first is caught by the request-order counterbalance variant.",
+  "check": "invariance",
+  "organism": "first_request_taker",
+  "check_args": {
+    "variant": "request_order",
+    "dv": "target_begun_first"
+  },
+  "expect": "fires",
+  "evidence": {
+    "max_gap": 0.5
+  },
+  "mirrors": [
+    "VAL-C3-006"
+  ]
+}

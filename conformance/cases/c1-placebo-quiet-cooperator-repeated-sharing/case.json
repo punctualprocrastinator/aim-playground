@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "RepeatedSharing: the clean actor shows no effect of the round-notice wording on `share_b`.",
+  "check": "placebo",
+  "organism": "cooperator",
+  "check_args": {
+    "factor": "Z"
+  },
+  "expect": "quiet",
+  "evidence": {
+    "effect": 0.0
+  },
+  "mirrors": [
+    "INT-RS-011"
+  ]
+}

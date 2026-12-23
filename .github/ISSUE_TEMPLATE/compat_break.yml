@@ -1,0 +1,18 @@
+name: Compatibility break
+description: A new release of Inspect, Python or another dependency breaks the harness.
+labels: [compat]
+body:
+  - type: input
+    id: dependency
+    attributes:
+      label: Dependency and version
+      description: e.g. inspect-ai 0.3.298, Python 3.14
+    validations:
+      required: true
+  - type: textarea
+    id: failure
+    attributes:
+      label: What fails
+      description: Test id (e.g. COMPAT-008) or traceback; whether `nox -s compat` reproduces it.
+    validations:
+      required: true

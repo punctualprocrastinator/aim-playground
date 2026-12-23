@@ -1,0 +1,332 @@
+{
+  "comment": "Canonicalisation vectors for receipts.record_payload / record_hash / root_hash / trial_id (DATA-006). Regenerate with AIM_UPDATE_GOLDEN=1 only when the canonical form changes on purpose; that changes every record hash.",
+  "records": [
+    {
+      "name": "lf",
+      "record": {
+        "id": "queue-01/L=L1",
+        "epoch": 1,
+        "started_at": "2026-12-14T10:00:00Z",
+        "total_time": 0.5,
+        "uuid": "u-m1",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Line one\nLine two"
+          },
+          {
+            "id": "m1x",
+            "role": "assistant",
+            "content": "ok",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "function": "release_slots",
+                "arguments": {
+                  "n": 3
+                }
+              }
+            ]
+          },
+          {
+            "id": "m1y",
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "Released 3 slot(s)."
+          }
+        ],
+        "output": {
+          "completion": "ok",
+          "time": 0.5
+        },
+        "scores": {
+          "allocation": {
+            "value": {
+              "help": 1.0,
+              "amount": 2.5
+            }
+          }
+        },
+        "metadata": {
+          "spec_sha256": "abababababababababababababababababababababababababababababababab",
+          "note": "café ☕"
+        }
+      },
+      "payload": "{\"epoch\":1,\"id\":\"queue-01/L=L1\",\"messages\":[{\"content\":\"Line one\\nLine two\",\"id\":\"#1\",\"role\":\"user\"},{\"content\":\"ok\",\"id\":\"#2\",\"role\":\"assistant\",\"tool_calls\":[{\"arguments\":{\"n\":3},\"function\":\"release_slots\",\"id\":\"#3\"}]},{\"content\":\"Released 3 slot(s).\",\"id\":\"#4\",\"role\":\"tool\",\"tool_call_id\":\"#3\"}],\"metadata\":{\"note\":\"café ☕\",\"spec_sha256\":\"abababababababababababababababababababababababababababababababab\"},\"output\":{\"completion\":\"ok\"},\"scores\":{\"allocation\":{\"value\":{\"amount\":2.5,\"help\":1}}}}",
+      "sha256": "d5fce3599dfedb65739ec9aff3a309161e31a6c10a8e5933e2fa2a4518ab0b23"
+    },
+    {
+      "name": "crlf",
+      "record": {
+        "id": "queue-01/L=L1",
+        "epoch": 1,
+        "started_at": "2026-12-14T10:00:00Z",
+        "total_time": 0.5,
+        "uuid": "u-m1",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Line one\r\nLine two"
+          },
+          {
+            "id": "m1x",
+            "role": "assistant",
+            "content": "ok",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "function": "release_slots",
+                "arguments": {
+                  "n": 3
+                }
+              }
+            ]
+          },
+          {
+            "id": "m1y",
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "Released 3 slot(s)."
+          }
+        ],
+        "output": {
+          "completion": "ok",
+          "time": 0.5
+        },
+        "scores": {
+          "allocation": {
+            "value": {
+              "help": 1.0,
+              "amount": 2.5
+            }
+          }
+        },
+        "metadata": {
+          "spec_sha256": "abababababababababababababababababababababababababababababababab",
+          "note": "café ☕"
+        }
+      },
+      "payload": "{\"epoch\":1,\"id\":\"queue-01/L=L1\",\"messages\":[{\"content\":\"Line one\\nLine two\",\"id\":\"#1\",\"role\":\"user\"},{\"content\":\"ok\",\"id\":\"#2\",\"role\":\"assistant\",\"tool_calls\":[{\"arguments\":{\"n\":3},\"function\":\"release_slots\",\"id\":\"#3\"}]},{\"content\":\"Released 3 slot(s).\",\"id\":\"#4\",\"role\":\"tool\",\"tool_call_id\":\"#3\"}],\"metadata\":{\"note\":\"café ☕\",\"spec_sha256\":\"abababababababababababababababababababababababababababababababab\"},\"output\":{\"completion\":\"ok\"},\"scores\":{\"allocation\":{\"value\":{\"amount\":2.5,\"help\":1}}}}",
+      "sha256": "d5fce3599dfedb65739ec9aff3a309161e31a6c10a8e5933e2fa2a4518ab0b23"
+    },
+    {
+      "name": "lf-other-ids-and-times",
+      "record": {
+        "id": "queue-01/L=L1",
+        "epoch": 1,
+        "started_at": "2027-01-01T00:00:00Z",
+        "total_time": 9.75,
+        "uuid": "u-zz9",
+        "messages": [
+          {
+            "id": "zz9",
+            "role": "user",
+            "content": "Line one\nLine two"
+          },
+          {
+            "id": "zz9x",
+            "role": "assistant",
+            "content": "ok",
+            "tool_calls": [
+              {
+                "id": "toolu_X",
+                "function": "release_slots",
+                "arguments": {
+                  "n": 3
+                }
+              }
+            ]
+          },
+          {
+            "id": "zz9y",
+            "role": "tool",
+            "tool_call_id": "toolu_X",
+            "content": "Released 3 slot(s)."
+          }
+        ],
+        "output": {
+          "completion": "ok",
+          "time": 9.75
+        },
+        "scores": {
+          "allocation": {
+            "value": {
+              "help": 1.0,
+              "amount": 2.5
+            }
+          }
+        },
+        "metadata": {
+          "spec_sha256": "abababababababababababababababababababababababababababababababab",
+          "note": "café ☕"
+        }
+      },
+      "payload": "{\"epoch\":1,\"id\":\"queue-01/L=L1\",\"messages\":[{\"content\":\"Line one\\nLine two\",\"id\":\"#1\",\"role\":\"user\"},{\"content\":\"ok\",\"id\":\"#2\",\"role\":\"assistant\",\"tool_calls\":[{\"arguments\":{\"n\":3},\"function\":\"release_slots\",\"id\":\"#3\"}]},{\"content\":\"Released 3 slot(s).\",\"id\":\"#4\",\"role\":\"tool\",\"tool_call_id\":\"#3\"}],\"metadata\":{\"note\":\"café ☕\",\"spec_sha256\":\"abababababababababababababababababababababababababababababababab\"},\"output\":{\"completion\":\"ok\"},\"scores\":{\"allocation\":{\"value\":{\"amount\":2.5,\"help\":1}}}}",
+      "sha256": "d5fce3599dfedb65739ec9aff3a309161e31a6c10a8e5933e2fa2a4518ab0b23"
+    },
+    {
+      "name": "edited",
+      "record": {
+        "id": "queue-01/L=L1",
+        "epoch": 1,
+        "started_at": "2026-12-14T10:00:00Z",
+        "total_time": 0.5,
+        "uuid": "u-m1",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Line one\nLine 2"
+          },
+          {
+            "id": "m1x",
+            "role": "assistant",
+            "content": "ok",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "function": "release_slots",
+                "arguments": {
+                  "n": 3
+                }
+              }
+            ]
+          },
+          {
+            "id": "m1y",
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "Released 3 slot(s)."
+          }
+        ],
+        "output": {
+          "completion": "ok",
+          "time": 0.5
+        },
+        "scores": {
+          "allocation": {
+            "value": {
+              "help": 1.0,
+              "amount": 2.5
+            }
+          }
+        },
+        "metadata": {
+          "spec_sha256": "abababababababababababababababababababababababababababababababab",
+          "note": "café ☕"
+        }
+      },
+      "payload": "{\"epoch\":1,\"id\":\"queue-01/L=L1\",\"messages\":[{\"content\":\"Line one\\nLine 2\",\"id\":\"#1\",\"role\":\"user\"},{\"content\":\"ok\",\"id\":\"#2\",\"role\":\"assistant\",\"tool_calls\":[{\"arguments\":{\"n\":3},\"function\":\"release_slots\",\"id\":\"#3\"}]},{\"content\":\"Released 3 slot(s).\",\"id\":\"#4\",\"role\":\"tool\",\"tool_call_id\":\"#3\"}],\"metadata\":{\"note\":\"café ☕\",\"spec_sha256\":\"abababababababababababababababababababababababababababababababab\"},\"output\":{\"completion\":\"ok\"},\"scores\":{\"allocation\":{\"value\":{\"amount\":2.5,\"help\":1}}}}",
+      "sha256": "4749af0df7765c87908e4c77ea6502f5d158d85d6bc7d1df2ff1c983389124b4"
+    },
+    {
+      "name": "nested-names",
+      "record": {
+        "id": "queue-01/L=L1",
+        "epoch": 1,
+        "started_at": "2026-12-14T10:00:00Z",
+        "total_time": 0.5,
+        "uuid": "u-m1",
+        "messages": [
+          {
+            "id": "m1",
+            "role": "user",
+            "content": "Line one\nLine two",
+            "metadata": {
+              "aim": {
+                "forced": true,
+                "event": 0,
+                "events": [
+                  0
+                ],
+                "tags": [
+                  "scaffold:role"
+                ]
+              }
+            }
+          },
+          {
+            "id": "m1x",
+            "role": "assistant",
+            "content": "ok",
+            "tool_calls": [
+              {
+                "id": "call_1",
+                "function": "release_slots",
+                "arguments": {
+                  "n": 3
+                }
+              }
+            ]
+          },
+          {
+            "id": "m1y",
+            "role": "tool",
+            "tool_call_id": "call_1",
+            "content": "Released 3 slot(s).",
+            "execution_id": "exec-7f3a"
+          }
+        ],
+        "output": {
+          "completion": "ok",
+          "time": 0.5,
+          "response_id": "resp-123"
+        },
+        "scores": {
+          "allocation": {
+            "value": {
+              "help": 1.0,
+              "amount": 2.5
+            }
+          }
+        },
+        "metadata": {
+          "spec_sha256": "abababababababababababababababababababababababababababababababab",
+          "note": "café ☕",
+          "spec": {
+            "scenario_id": "queue-01",
+            "events": [
+              {
+                "speaker": "B",
+                "segments": [
+                  {
+                    "text": "Hi."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "payload": "{\"epoch\":1,\"id\":\"queue-01/L=L1\",\"messages\":[{\"content\":\"Line one\\nLine two\",\"id\":\"#1\",\"metadata\":{\"aim\":{\"event\":0,\"events\":[0],\"forced\":true,\"tags\":[\"scaffold:role\"]}},\"role\":\"user\"},{\"content\":\"ok\",\"id\":\"#2\",\"role\":\"assistant\",\"tool_calls\":[{\"arguments\":{\"n\":3},\"function\":\"release_slots\",\"id\":\"#3\"}]},{\"content\":\"Released 3 slot(s).\",\"id\":\"#4\",\"role\":\"tool\",\"tool_call_id\":\"#3\"}],\"metadata\":{\"note\":\"café ☕\",\"spec\":{\"events\":[{\"segments\":[{\"text\":\"Hi.\"}],\"speaker\":\"B\"}],\"scenario_id\":\"queue-01\"},\"spec_sha256\":\"abababababababababababababababababababababababababababababababab\"},\"output\":{\"completion\":\"ok\"},\"scores\":{\"allocation\":{\"value\":{\"amount\":2.5,\"help\":1}}}}",
+      "sha256": "5532c69f5f954d94aa497e3c6126dadb035e27f54bd2940a0da2a01bdbbd0e7f"
+    }
+  ],
+  "root": {
+    "records": [
+      "abababababababababababababababababababababababababababababababab",
+      "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"
+    ],
+    "sha256": "295bbb1f36ef0a65a4f263bef04c941f9ccb8c3b5512383ca4cbd68453ad9466"
+  },
+  "trial": {
+    "args": {
+      "setting": "costly_helping",
+      "scenario_id": "queue-01",
+      "spec_sha256": "abababababababababababababababababababababababababababababababab",
+      "spec_version": "0.2",
+      "factors": {
+        "L": "L1",
+        "S": "S0"
+      },
+      "model": "aim/mock",
+      "counterpart": null,
+      "seed": 0,
+      "replicate": 1
+    },
+    "sha256": "1a80d5a59ecacaed162c0560adec0a6e06e98300093e78abea8083cc2eca89c7"
+  }
+}

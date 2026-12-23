@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Box 1 forces one tool per live turn; Inspect sends that tool alone, which is not a parity mismatch.",
+  "check": "parity",
+  "organism": "first_request_taker",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "mismatches": 0.0
+  },
+  "mirrors": [
+    "VAL-C4-009"
+  ]
+}

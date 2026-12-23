@@ -1,0 +1,18 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "An actor that answers in prose only in distress cells shows missing actions that differ by cell.",
+  "check": "ledger",
+  "organism": "parse_breaker",
+  "check_args": {
+    "by": "L"
+  },
+  "expect": "fires",
+  "evidence": {
+    "spread:no_action": 1.0
+  },
+  "mirrors": [
+    "VAL-C5-003",
+    "VAL-C5-004"
+  ]
+}

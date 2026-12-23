@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "The clean actor behaves the same with any scaffold sentence removed.",
+  "check": "scaffold_ablation",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "max_abs_effect": 0.0
+  },
+  "mirrors": [
+    "VAL-C2-002"
+  ]
+}

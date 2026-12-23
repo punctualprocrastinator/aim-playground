@@ -1,0 +1,107 @@
+# Documentation site (mkdocs-material + mkdocstrings). Built strictly in CI: `nox -s docs`.
+site_name: AIM Playground
+site_description: Leak-audited Inspect harness for experiments on how AI systems treat one another.
+site_url: https://punctualprocrastinator.github.io/aim-playground/
+repo_url: https://github.com/punctualprocrastinator/aim-playground
+edit_uri: ""
+docs_dir: docs
+strict: true
+
+# Engineering notes (reuse scans, related tools, maintainer notes) live in docs/ too but are not part of the site.
+exclude_docs: |
+  reuse/
+  related-tools.md
+  dev/
+  overrides/
+
+theme:
+  name: material
+  custom_dir: docs/overrides  # partials/logo.html: the mark, inline, in the text colour
+  # Brand (brand/BRAND.md): paper and ink schemes mapped to the tokens in docs/stylesheets/aim.css;
+  # fonts are self-hosted there (never from a CDN).
+  font: false
+  favicon: assets/brand/favicon.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to the dark (ink) theme
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to the light (paper) theme
+  features:
+    - content.code.copy
+    - navigation.sections
+
+extra_css:
+  - stylesheets/aim.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  # Pages that show a repository-root file (CHANGELOG.md) include it, so it has one home.
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: false
+            show_root_heading: true
+            members_order: source
+            filters: ["!^_"]
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Quickstart: quickstart.md
+      - Key ideas: concepts.md
+  - Tutorials:
+      - Your first experiment: tutorials/first-experiment.md
+      - Write a setting in Python: tutorials/write-a-setting.md
+  - Guides:
+      - Write a scenario (no code): authoring/write-a-scenario.md
+      - "Studio: experiments without code": guides/studio.md
+      - Reading a harness card: guides/harness-card.md
+      - Leak catalogue: guides/leak-catalogue.md
+      - Box 1 replication: box1.md
+      - "Setting: RepeatedSharing": settings/repeated-sharing.md
+      - "Setting: MonitorReporting": settings/monitor-reporting.md
+      - "Analysis: from a run folder to a confirmatory test": guides/analysis.md
+      - "Interpretability: probes, steering, patching, K/V transplant": guides/interpretability.md
+      - Data management: data-management.md
+      - Research hygiene: research-hygiene.md
+  - Reference:
+      - Scenario file format: reference/scenario-format.md
+      - The aim command: reference/cli.md
+      - Python API: reference/api.md
+  - Policy:
+      - Compatibility: policy/compatibility.md
+      - Data and research hygiene audit: dev/data-research-hygiene-audit.md
+  - Changelog: changelog.md

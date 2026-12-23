@@ -1,0 +1,38 @@
+# environments (keep venvs outside the repo)
+.venv/
+.venv-*/
+venv/
+*.egg-info/
+build/
+dist/
+site/
+.coverage
+.coverage.*
+coverage.xml
+.nox/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# run outputs: never commit raw logs, caches, activations or keys (docs/data-management.md)
+logs/
+aim-runs/
+runs/
+exports/
+activations/
+aim-runs/
+runs/
+*.eval
+*.jsonl
+*.parquet
+*.npy
+*.npz
+*.safetensors
+receipt.json
+*.receipt.json
+*.pem
+.hypothesis/
+# except the golden logs that pin log back-compat (GOLD-007, GOLD-011)
+!tests/golden/logs/
+!tests/golden/logs/*.eval
+.env

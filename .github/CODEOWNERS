@@ -1,0 +1,13 @@
+# Code owners are asked to review every pull request that touches their paths.
+# The maintainer is described in GOVERNANCE.md; keep the two files in step.
+# Later matches take precedence over earlier ones.
+
+* @punctualprocrastinator
+
+# Validity-critical code, the known-answer contract, and supply-chain / policy files.
+/src/aim_playground/audit/ @punctualprocrastinator
+/src/aim_playground/receipts.py @punctualprocrastinator
+/conformance/ @punctualprocrastinator
+/.github/ @punctualprocrastinator
+/SECURITY.md @punctualprocrastinator
+/GOVERNANCE.md @punctualprocrastinator

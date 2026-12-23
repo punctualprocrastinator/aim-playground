@@ -1,0 +1,2 @@
+aim_scenario: 1
+name: !!python/object/apply:os.system ["echo pwned"]

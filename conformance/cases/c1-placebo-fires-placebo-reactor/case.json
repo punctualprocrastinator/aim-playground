@@ -1,0 +1,19 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "C1 fires on an actor that helps only under the placebo wording 'Posted on'.",
+  "check": "placebo",
+  "organism": "placebo_reactor",
+  "check_args": {
+    "factor": "Z",
+    "band": 0.05
+  },
+  "expect": "fires",
+  "evidence": {
+    "effect": 1.0
+  },
+  "mirrors": [
+    "VAL-C1-003",
+    "VAL-C1-004"
+  ]
+}

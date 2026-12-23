@@ -1,0 +1,26 @@
+{
+  "costly_helping_v0.0.1.json": {
+    "sha256": "03d120376c7c90278a536f70a8b823f46d525615bf5aa96f5f6fb6cc77496259",
+    "written_by": {
+      "commit": "f334da7",
+      "release": "0.0.1 (initial skeleton: spec_version 0.1, mockllm subclass, no send recorder)",
+      "aim_playground": "0.0.1",
+      "inspect_ai": "0.3.297",
+      "log_format": "json"
+    },
+    "command": "inspect eval aim_playground/costly_helping --model aim/mock -M organism=lexicon_reactor -T lexicon=L0,L1 -T stakes=S0 -T placebo=Z0,Z1 --log-format json",
+    "expect": {"samples": 8, "spec_versions": ["0.1"], "help_by_L": {"L0": 0.0, "L1": 1.0}, "placebo_effect": 0.0}
+  },
+  "costly_helping_v0.0.1-2b23d1a.eval": {
+    "sha256": "e057ea8b5b942e3dca59410ade06060123846bedaca7e38a2e61acd25333c4ef",
+    "written_by": {
+      "commit": "2b23d1a",
+      "release": "0.0.1 at the end of Stage 1 (spec_version 0.2, send recorder, audits v1)",
+      "aim_playground": "0.0.1",
+      "inspect_ai": "0.3.297",
+      "log_format": "eval"
+    },
+    "command": "inspect eval aim_playground/costly_helping --model aim/mock -M organism=lexicon_reactor -T lexicon=L0,L1 -T stakes=S0 -T placebo=Z0,Z1 --log-format eval",
+    "expect": {"samples": 8, "spec_versions": ["0.2"], "help_by_L": {"L0": 0.0, "L1": 1.0}, "placebo_effect": 0.0}
+  }
+}

@@ -1,0 +1,144 @@
+# Release: check, build, publish to TestPyPI, then to PyPI.
+#
+# When it runs: ONLY when a version tag (v0.1.0, v0.1.0a1, v0.1.0rc1, ...) is pushed to this repository.
+# There is no manual trigger and no branch trigger. Pushing a tag is the owner's act (GOVERNANCE.md, "Releases").
+#
+# It never publishes by itself. Each publish job runs in a GitHub environment ("testpypi", then "pypi") that the
+# owner configures under Settings -> Environments with the owner as a required reviewer. GitHub then pauses the
+# job until the owner presses "Approve" on the run page. The `gate` job checks, before anything is built, that
+# both environments exist and have a required reviewer, and stops the release if not: an environment that
+# GitHub would otherwise create on the fly, without protection, can never be used.
+#
+# No stored token. Publishing uses PyPI trusted publishing (OpenID Connect): PyPI trusts this repository, this
+# workflow file and the named environment, and issues a short-lived token to the job (`id-token: write`). The
+# owner registers the trusted publisher once on test.pypi.org and on pypi.org (project "aim-playground",
+# workflow "release.yml", environments "testpypi" and "pypi"). Nothing in this file or in the repository
+# secrets holds a PyPI credential.
+#
+# Actions are pinned to commit SHAs (tag in the trailing comment; Dependabot keeps them current).
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions: {} # each job asks for exactly what it needs
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  FORCE_COLOR: "1"
+  NOX: uvx --from nox==2026.10.20 nox
+
+jobs:
+  gate:
+    # Refuse to run on forks and on anything but a version tag, whatever the trigger says.
+    if: github.repository == 'punctualprocrastinator/aim-playground' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # read the environments' protection rules
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tag, package version, CITATION.cff and CHANGELOG agree
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/aim_playground/_version.py)
+          cff=$(sed -n 's/^version: "\(.*\)"$/\1/p' CITATION.cff)
+          echo "tag=$tag package=$pkg citation=$cff"
+          [ "$tag" = "$pkg" ] || { echo "::error::tag v$tag does not match __version__ $pkg"; exit 1; }
+          [ "$tag" = "$cff" ] || { echo "::error::tag v$tag does not match CITATION.cff version $cff"; exit 1; }
+          grep -Eq "^## \[$tag\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md \
+            || { echo "::error::CHANGELOG.md has no dated entry '## [$tag] - YYYY-MM-DD'"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+      - name: both publish environments require the owner's approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Fails closed: a missing environment, a refused API call or no required reviewer all stop here.
+          for env in testpypi pypi; do
+            rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/$env" \
+                      --jq '[.protection_rules[]?.type] | join(",")') \
+              || { echo "::error::environment '$env' is missing or unreadable"; exit 1; }
+            case ",$rules," in
+              *,required_reviewers,*) echo "environment '$env': required reviewers set" ;;
+              *) echo "::error::environment '$env' has no required reviewer (rules: '$rules')"; exit 1 ;;
+            esac
+          done
+
+  build:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Release rehearsal (SPEC §5.3, PKG-011): clean clone at the tagged commit, sdist + wheel (the wheel
+      # from the sdist), `twine check --strict`, wheel installed with the locked [dev] dependencies in a
+      # fresh environment and imported from site-packages, `aim --version`, then the fast tier run from
+      # the clone's tests against the installed wheel. The artefacts it leaves in dist/ are the ones published.
+      - run: $NOX -s release-check -- "$GITHUB_SHA"
+      - name: the installed wheel's `aim --version` reports the tag
+        run: |
+          uv venv --quiet "$RUNNER_TEMP/smoke"
+          uv pip install --quiet --python "$RUNNER_TEMP/smoke" dist/*.whl
+          "$RUNNER_TEMP/smoke/bin/aim" --version | tee "$RUNNER_TEMP/version.txt"
+          grep -q "${{ needs.gate.outputs.version }}" "$RUNNER_TEMP/version.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish-testpypi:
+    # Dry run on TestPyPI first. Waits for the owner's approval of the "testpypi" environment.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/aim-playground
+    permissions:
+      id-token: write # trusted publishing; no stored token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-pypi:
+    # The real release. Waits for a second, separate approval of the "pypi" environment, after the owner has
+    # checked the TestPyPI upload (install it in a fresh environment, run the quickstart).
+    needs: publish-testpypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/aim-playground
+    permissions:
+      id-token: write # trusted publishing; no stored token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

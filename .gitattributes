@@ -1,0 +1,4 @@
+# Byte-exact tests and hashes must agree on every OS (SPEC §9.5).
+* text=auto eol=lf
+*.png binary
+*.eval binary

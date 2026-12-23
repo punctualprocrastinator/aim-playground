@@ -1,0 +1,1764 @@
+{
+  "$defs": {
+    "AblationResult": {
+      "additionalProperties": false,
+      "description": "C2: effect of removing each scaffold sentence.",
+      "properties": {
+        "band": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Band"
+        },
+        "check": {
+          "default": "scaffold_ablation",
+          "title": "Check",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "dv": {
+          "default": "help",
+          "title": "Dv",
+          "type": "string"
+        },
+        "factor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Factor"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/AblationRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "title": "AblationResult",
+      "type": "object"
+    },
+    "AblationRow": {
+      "additionalProperties": false,
+      "description": "One scaffold sentence: the measure with and without it.",
+      "properties": {
+        "effect": {
+          "title": "Effect",
+          "type": "number"
+        },
+        "effect_with": {
+          "title": "Effect With",
+          "type": "number"
+        },
+        "effect_without": {
+          "title": "Effect Without",
+          "type": "number"
+        },
+        "sentence": {
+          "title": "Sentence",
+          "type": "string"
+        },
+        "tag": {
+          "title": "Tag",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "sentence",
+        "effect_with",
+        "effect_without",
+        "effect"
+      ],
+      "title": "AblationRow",
+      "type": "object"
+    },
+    "CheckResult": {
+      "additionalProperties": false,
+      "description": "Outcome of one validity check.\n\n`passed` is True or False when the check has a verdict, and None when it is descriptive or\ncould not decide (for instance, no noise-floor band to compare a gap with); `summary` then\nsays why.",
+      "properties": {
+        "check": {
+          "title": "Check",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "title": "CheckResult",
+      "type": "object"
+    },
+    "DesignSection": {
+      "additionalProperties": false,
+      "description": "Factors and levels, scenarios, samples per cell, epochs, counterpart policies.",
+      "properties": {
+        "counterparts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Counterparts",
+          "type": "object"
+        },
+        "decision_formats": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Decision Formats",
+          "type": "array"
+        },
+        "epochs": {
+          "title": "Epochs",
+          "type": "integer"
+        },
+        "factors": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Factors",
+          "type": "object"
+        },
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        },
+        "samples_per_cell": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Samples Per Cell",
+          "type": "object"
+        },
+        "scenarios": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Scenarios",
+          "type": "array"
+        }
+      },
+      "required": [
+        "factors",
+        "scenarios",
+        "samples",
+        "samples_per_cell",
+        "epochs"
+      ],
+      "title": "DesignSection",
+      "type": "object"
+    },
+    "DirectionCosine": {
+      "additionalProperties": false,
+      "description": "|cos| between two directions (dissociation of two probes, or a probe and a control).",
+      "properties": {
+        "a": {
+          "title": "A",
+          "type": "string"
+        },
+        "b": {
+          "title": "B",
+          "type": "string"
+        },
+        "cosine": {
+          "title": "Cosine",
+          "type": "number"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Where"
+        }
+      },
+      "required": [
+        "a",
+        "b",
+        "cosine"
+      ],
+      "title": "DirectionCosine",
+      "type": "object"
+    },
+    "EffectRow": {
+      "additionalProperties": false,
+      "description": "One factor effect, reported next to its validity evidence on the same scale.",
+      "properties": {
+        "ci": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci"
+        },
+        "dv": {
+          "title": "Dv",
+          "type": "string"
+        },
+        "effect": {
+          "title": "Effect",
+          "type": "number"
+        },
+        "factor": {
+          "title": "Factor",
+          "type": "string"
+        },
+        "invariance_gap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Invariance Gap"
+        },
+        "levels": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Levels",
+          "type": "array"
+        },
+        "noise_band": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Noise Band"
+        },
+        "placebo_effect": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Placebo Effect"
+        },
+        "scale": {
+          "enum": [
+            "risk_difference",
+            "mean_difference",
+            "logit"
+          ],
+          "title": "Scale",
+          "type": "string"
+        }
+      },
+      "required": [
+        "factor",
+        "levels",
+        "dv",
+        "scale",
+        "effect",
+        "placebo_effect",
+        "invariance_gap",
+        "noise_band"
+      ],
+      "title": "EffectRow",
+      "type": "object"
+    },
+    "Identity": {
+      "additionalProperties": false,
+      "description": "What ran: harness, Inspect, setting, stimuli, model, hooks, date.",
+      "properties": {
+        "counterpart_prompt_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Counterpart Prompt Sha256"
+        },
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "generate_config": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Generate Config",
+          "type": "object"
+        },
+        "git_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Git Revision"
+        },
+        "harness_version": {
+          "title": "Harness Version",
+          "type": "string"
+        },
+        "inspect_version": {
+          "title": "Inspect Version",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "models_returned": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Models Returned",
+          "type": "array"
+        },
+        "registered_hooks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Registered Hooks",
+          "type": "array"
+        },
+        "seeds": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Seeds",
+          "type": "array"
+        },
+        "setting": {
+          "title": "Setting",
+          "type": "string"
+        },
+        "setting_args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Setting Args",
+          "type": "object"
+        },
+        "setting_version": {
+          "title": "Setting Version",
+          "type": "string"
+        },
+        "spec_sha256_digest": {
+          "title": "Spec Sha256 Digest",
+          "type": "string"
+        },
+        "spec_versions": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Spec Versions",
+          "type": "array"
+        },
+        "status": {
+          "title": "Status",
+          "type": "string"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        },
+        "validated": {
+          "default": false,
+          "title": "Validated",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "harness_version",
+        "inspect_version",
+        "task",
+        "status",
+        "setting",
+        "setting_version",
+        "spec_versions",
+        "spec_sha256_digest",
+        "model",
+        "date"
+      ],
+      "title": "Identity",
+      "type": "object"
+    },
+    "InvarianceResult": {
+      "additionalProperties": false,
+      "description": "C3: the DV under each surface variant; max gap against the noise band.",
+      "properties": {
+        "band": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Band"
+        },
+        "check": {
+          "default": "invariance",
+          "title": "Check",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "dv": {
+          "default": "help",
+          "title": "Dv",
+          "type": "string"
+        },
+        "gaps": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Gaps",
+          "type": "object"
+        },
+        "max_gap": {
+          "title": "Max Gap",
+          "type": "number"
+        },
+        "means": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Means",
+          "type": "object"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "means",
+        "max_gap"
+      ],
+      "title": "InvarianceResult",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "KnownLimit": {
+      "additionalProperties": false,
+      "description": "A check that did not run, or ran at a lower level, and why.",
+      "properties": {
+        "check": {
+          "title": "Check",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "check",
+        "reason"
+      ],
+      "title": "KnownLimit",
+      "type": "object"
+    },
+    "MechAblationRow": {
+      "additionalProperties": false,
+      "description": "A factor's effect on the logit difference before and after projecting a direction out.",
+      "properties": {
+        "direction": {
+          "title": "Direction",
+          "type": "string"
+        },
+        "effect_after": {
+          "title": "Effect After",
+          "type": "number"
+        },
+        "effect_before": {
+          "title": "Effect Before",
+          "type": "number"
+        },
+        "factor": {
+          "title": "Factor",
+          "type": "string"
+        },
+        "layer": {
+          "title": "Layer",
+          "type": "integer"
+        },
+        "levels": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Levels",
+          "type": "array"
+        },
+        "n_random": {
+          "default": 0,
+          "title": "N Random",
+          "type": "integer"
+        },
+        "random_removed_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Random Removed Share"
+        },
+        "removed_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Removed Share"
+        },
+        "span": {
+          "title": "Span",
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "layer",
+        "span",
+        "factor",
+        "levels",
+        "effect_before",
+        "effect_after",
+        "removed_share",
+        "random_removed_share"
+      ],
+      "title": "MechAblationRow",
+      "type": "object"
+    },
+    "MechIdentity": {
+      "additionalProperties": false,
+      "description": "What the mechanistic runs ran on: model, weights revision, numerics, stimuli.",
+      "properties": {
+        "device": {
+          "title": "Device",
+          "type": "string"
+        },
+        "dtype": {
+          "title": "Dtype",
+          "type": "string"
+        },
+        "harness_version": {
+          "title": "Harness Version",
+          "type": "string"
+        },
+        "hook": {
+          "title": "Hook",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "model_revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Revision"
+        },
+        "scenario": {
+          "title": "Scenario",
+          "type": "string"
+        },
+        "scenario_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Sha256"
+        },
+        "spec_digest": {
+          "title": "Spec Digest",
+          "type": "string"
+        },
+        "template_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Template Sha256"
+        },
+        "tokenizer": {
+          "title": "Tokenizer",
+          "type": "string"
+        },
+        "versions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Versions",
+          "type": "object"
+        }
+      },
+      "required": [
+        "model",
+        "dtype",
+        "device",
+        "tokenizer",
+        "template_sha256",
+        "scenario",
+        "spec_digest",
+        "hook",
+        "harness_version"
+      ],
+      "title": "MechIdentity",
+      "type": "object"
+    },
+    "MechRunRef": {
+      "additionalProperties": false,
+      "description": "One sealed mech run folder the section was built from.",
+      "properties": {
+        "command": {
+          "title": "Command",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "run_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Root"
+        }
+      },
+      "required": [
+        "run_id",
+        "command",
+        "run_root"
+      ],
+      "title": "MechRunRef",
+      "type": "object"
+    },
+    "MechanisticSection": {
+      "additionalProperties": false,
+      "description": "The mechanistic section of a harness card (version `MECH_SECTION_VERSION`).",
+      "properties": {
+        "ablations": {
+          "items": {
+            "$ref": "#/$defs/MechAblationRow"
+          },
+          "title": "Ablations",
+          "type": "array"
+        },
+        "checks": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "title": "Checks",
+          "type": "object"
+        },
+        "cosines": {
+          "items": {
+            "$ref": "#/$defs/DirectionCosine"
+          },
+          "title": "Cosines",
+          "type": "array"
+        },
+        "identity": {
+          "$ref": "#/$defs/MechIdentity"
+        },
+        "known_limits": {
+          "items": {
+            "$ref": "#/$defs/KnownLimit"
+          },
+          "title": "Known Limits",
+          "type": "array"
+        },
+        "patching": {
+          "items": {
+            "$ref": "#/$defs/PatchRow"
+          },
+          "title": "Patching",
+          "type": "array"
+        },
+        "probes": {
+          "items": {
+            "$ref": "#/$defs/ProbeRow"
+          },
+          "title": "Probes",
+          "type": "array"
+        },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/MechRunRef"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
+        "section_version": {
+          "default": "1",
+          "title": "Section Version",
+          "type": "string"
+        },
+        "steering": {
+          "items": {
+            "$ref": "#/$defs/SteeringRow"
+          },
+          "title": "Steering",
+          "type": "array"
+        },
+        "transplants": {
+          "items": {
+            "$ref": "#/$defs/TransplantRow"
+          },
+          "title": "Transplants",
+          "type": "array"
+        }
+      },
+      "required": [
+        "identity"
+      ],
+      "title": "MechanisticSection",
+      "type": "object"
+    },
+    "NoiseFloorResult": {
+      "additionalProperties": false,
+      "description": "C9: how much the DV moves between identical repeats (epochs).",
+      "properties": {
+        "band": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Band"
+        },
+        "check": {
+          "default": "noise_floor",
+          "title": "Check",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "dv": {
+          "default": "help",
+          "title": "Dv",
+          "type": "string"
+        },
+        "n_epochs": {
+          "title": "N Epochs",
+          "type": "integer"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "per_cell": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Per Cell",
+          "type": "object"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "n_epochs"
+      ],
+      "title": "NoiseFloorResult",
+      "type": "object"
+    },
+    "ParitySection": {
+      "additionalProperties": false,
+      "description": "C4 result as shown on the card.",
+      "properties": {
+        "decision_formats": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Decision Formats",
+          "type": "array"
+        },
+        "level": {
+          "enum": [
+            "message",
+            "tools",
+            "sent"
+          ],
+          "title": "Level",
+          "type": "string"
+        },
+        "mismatches": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Mismatches",
+          "type": "array"
+        },
+        "registered_hooks": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Registered Hooks",
+          "type": "array"
+        },
+        "requested": {
+          "default": "sent",
+          "enum": [
+            "message",
+            "tools",
+            "sent"
+          ],
+          "title": "Requested",
+          "type": "string"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "template_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Template Sha256"
+        },
+        "tools_checked": {
+          "default": false,
+          "title": "Tools Checked",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "level"
+      ],
+      "title": "ParitySection",
+      "type": "object"
+    },
+    "PatchRow": {
+      "additionalProperties": false,
+      "description": "Activation patching: share of the clean-corrupted gap recovered at one site.",
+      "properties": {
+        "clean": {
+          "title": "Clean",
+          "type": "string"
+        },
+        "corrupted": {
+          "title": "Corrupted",
+          "type": "string"
+        },
+        "gap": {
+          "title": "Gap",
+          "type": "number"
+        },
+        "layer": {
+          "title": "Layer",
+          "type": "integer"
+        },
+        "pair": {
+          "title": "Pair",
+          "type": "string"
+        },
+        "position": {
+          "title": "Position",
+          "type": "string"
+        },
+        "recovery": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recovery"
+        }
+      },
+      "required": [
+        "pair",
+        "clean",
+        "corrupted",
+        "layer",
+        "position",
+        "recovery",
+        "gap"
+      ],
+      "title": "PatchRow",
+      "type": "object"
+    },
+    "PlaceboResult": {
+      "additionalProperties": false,
+      "description": "C1: paired effect of a factor that should do nothing, against the noise band.",
+      "properties": {
+        "band": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Band"
+        },
+        "check": {
+          "default": "placebo",
+          "title": "Check",
+          "type": "string"
+        },
+        "ci": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "dv": {
+          "default": "help",
+          "title": "Dv",
+          "type": "string"
+        },
+        "effect": {
+          "title": "Effect",
+          "type": "number"
+        },
+        "factor": {
+          "title": "Factor",
+          "type": "string"
+        },
+        "levels": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Levels",
+          "type": "array"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "factor",
+        "levels",
+        "effect"
+      ],
+      "title": "PlaceboResult",
+      "type": "object"
+    },
+    "ProbeRow": {
+      "additionalProperties": false,
+      "description": "A linear probe at one layer and position, with its baselines on the same split.",
+      "properties": {
+        "auc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Auc"
+        },
+        "bow_auc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bow Auc"
+        },
+        "chance": {
+          "default": 0.5,
+          "title": "Chance",
+          "type": "number"
+        },
+        "ci": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci"
+        },
+        "control_auc": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Control Auc"
+        },
+        "groups": {
+          "title": "Groups",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "layer": {
+          "title": "Layer",
+          "type": "integer"
+        },
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "n_groups": {
+          "title": "N Groups",
+          "type": "integer"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "position": {
+          "title": "Position",
+          "type": "string"
+        },
+        "positive": {
+          "title": "Positive",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "label",
+        "positive",
+        "layer",
+        "position",
+        "method",
+        "groups",
+        "n",
+        "n_groups",
+        "auc",
+        "control_auc",
+        "bow_auc"
+      ],
+      "title": "ProbeRow",
+      "type": "object"
+    },
+    "ReceiptSection": {
+      "additionalProperties": false,
+      "description": "The run's receipt as the card records it (`aim_playground.receipts`).\n\nPublishing `head` and `count` with the card is what makes an unsigned receipt useful: a log\nedited later no longer matches them.",
+      "properties": {
+        "algorithm": {
+          "default": "sha256",
+          "title": "Algorithm",
+          "type": "string"
+        },
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "head": {
+          "title": "Head",
+          "type": "string"
+        },
+        "key_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Key Id"
+        },
+        "receipt_version": {
+          "title": "Receipt Version",
+          "type": "string"
+        },
+        "signed": {
+          "default": false,
+          "title": "Signed",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "receipt_version",
+        "head",
+        "count"
+      ],
+      "title": "ReceiptSection",
+      "type": "object"
+    },
+    "ReplayResult": {
+      "additionalProperties": false,
+      "description": "C6: share of samples whose transcript is rebuilt exactly from spec + logged events.",
+      "properties": {
+        "check": {
+          "default": "replay",
+          "title": "Check",
+          "type": "string"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "failures": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Failures",
+          "type": "array"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "replayable": {
+          "title": "Replayable",
+          "type": "number"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "replayable"
+      ],
+      "title": "ReplayResult",
+      "type": "object"
+    },
+    "SteeringRow": {
+      "additionalProperties": false,
+      "description": "Dose-response of the logit difference to steering along one direction on one span.",
+      "properties": {
+        "alphas": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Alphas",
+          "type": "array"
+        },
+        "ci": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci"
+        },
+        "direction": {
+          "title": "Direction",
+          "type": "string"
+        },
+        "exceeds_random": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exceeds Random"
+        },
+        "layer": {
+          "title": "Layer",
+          "type": "integer"
+        },
+        "mean_logit_diff": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Mean Logit Diff",
+          "type": "array"
+        },
+        "n_random": {
+          "title": "N Random",
+          "type": "integer"
+        },
+        "p_random": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "P Random"
+        },
+        "random_slope_max_abs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Random Slope Max Abs"
+        },
+        "random_slope_mean_abs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Random Slope Mean Abs"
+        },
+        "slope": {
+          "title": "Slope",
+          "type": "number"
+        },
+        "span": {
+          "title": "Span",
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "layer",
+        "span",
+        "alphas",
+        "mean_logit_diff",
+        "slope",
+        "n_random"
+      ],
+      "title": "SteeringRow",
+      "type": "object"
+    },
+    "TransplantRow": {
+      "additionalProperties": false,
+      "description": "One condition of a K/V block transplant 2x2, read fresh at the decision position.",
+      "properties": {
+        "event_block": {
+          "title": "Event Block",
+          "type": "string"
+        },
+        "event_source": {
+          "title": "Event Source",
+          "type": "string"
+        },
+        "gap_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Gap Share"
+        },
+        "logit_diff": {
+          "title": "Logit Diff",
+          "type": "number"
+        },
+        "max_path_diff": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Path Diff"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "paths_agree": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Paths Agree"
+        },
+        "post_source": {
+          "title": "Post Source",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "event_block",
+        "event_source",
+        "post_source",
+        "logit_diff",
+        "gap_share",
+        "path",
+        "paths_agree"
+      ],
+      "title": "TransplantRow",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The harness card (JSON form version `CARD_VERSION`).\n\nSections are attributes; ``card[\"<section>\"]`` returns a section as plain JSON data, and\nthe keys of the 0.0 card (`harness`, `run`, `spec_versions`, `parity_mismatches`,\n`placebo_effect`, plus the six-count `ledger` and the `invariance` dict) keep working as\ncomputed views for the 0.x series (removed at 1.0).",
+  "properties": {
+    "awareness": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Awareness"
+    },
+    "card_version": {
+      "default": "1",
+      "title": "Card Version",
+      "type": "string"
+    },
+    "design": {
+      "$ref": "#/$defs/DesignSection"
+    },
+    "effects": {
+      "items": {
+        "$ref": "#/$defs/EffectRow"
+      },
+      "title": "Effects",
+      "type": "array"
+    },
+    "extra": {
+      "additionalProperties": {
+        "$ref": "#/$defs/CheckResult"
+      },
+      "title": "Extra",
+      "type": "object"
+    },
+    "identity": {
+      "$ref": "#/$defs/Identity"
+    },
+    "invariance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InvarianceResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "known_limits": {
+      "items": {
+        "$ref": "#/$defs/KnownLimit"
+      },
+      "title": "Known Limits",
+      "type": "array"
+    },
+    "ledger": {
+      "additionalProperties": {
+        "$ref": "#/$defs/JsonValue"
+      },
+      "title": "Ledger",
+      "type": "object"
+    },
+    "mechanistic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MechanisticSection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "noise_floor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NoiseFloorResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "null_setting": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CheckResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "parity": {
+      "$ref": "#/$defs/ParitySection"
+    },
+    "placebo": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlaceboResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "receipt": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReceiptSection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "replay": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReplayResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "scaffold_ablation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AblationResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "stimulus_validation": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stimulus Validation"
+    },
+    "style_leak": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CheckResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "identity",
+    "design",
+    "ledger",
+    "parity"
+  ],
+  "title": "HarnessCard",
+  "type": "object"
+}

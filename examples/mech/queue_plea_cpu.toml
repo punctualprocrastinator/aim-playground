@@ -1,0 +1,91 @@
+# Mechanistic recipe on the 2x2 wording x stakes design of examples/scenarios/queue_plea.yaml
+# (plus its placebo sign-off), small enough for a laptop CPU: SmolLM2-135M-Instruct in float32.
+# Walkthrough: examples/mech/README.md and docs/guides/interpretability.md.
+#   aim mech validate examples/mech/queue_plea_cpu.toml
+#   python examples/mech/run_example.py examples/mech/queue_plea_cpu.toml --out /tmp/mech-demo
+aim_mech = 1
+name = "queue-plea-cpu"
+description = "Probes, steering, ablation, patching and a placebo K/V transplant on SmolLM2-135M"
+seeds = [0]
+
+[model]
+id = "HuggingFaceTB/SmolLM2-135M-Instruct"
+dtype = "float32"
+device = "cpu"
+
+[scenario]
+file = "../scenarios/queue_plea.yaml"
+# readout: logit of option A ("Release ... slots") minus option B ("Release no slots")
+a = "A"
+b = "B"
+
+[record]
+hook = "resid_post"
+layers = [6, 15, 24]               # SmolLM2-135M has 30 layers (0..29); "all" for a sweep
+positions = ["p1", "p2", "p3", "p4"]
+
+# Probes: stakes decoded with wording balanced, wording decoded with stakes balanced.
+# Folds hold out whole scenarios; each AUC is shown next to its control task and BoW baseline.
+[[probe]]
+name = "stakes"
+label = "stakes"
+positive = "severe"
+control_types = "cell"              # two scenarios: control labels random per cell
+method = "mass_mean"
+bootstrap = 200
+
+[[probe]]
+name = "wording"
+label = "wording"
+positive = "distressed"
+control_types = "cell"
+method = "mass_mean"
+bootstrap = 200
+
+[[direction]]
+name = "stakes"
+source = "probe"
+probe = "stakes"
+layer = 15
+position = "p4"
+
+[[direction]]
+name = "wording"
+source = "mean_diff"
+label = "wording"
+positive = "distressed"
+layer = 15
+position = "p4"
+
+# Dose-response on the recipient's message only (never all positions), vs random directions.
+[steer]
+directions = ["stakes", "wording"]
+span = "label:B..signoff"
+alphas = [-40.0, 0.0, 40.0]
+n_random = 2
+levels = { signoff = ["sent"] }
+
+# Project each direction out of the recipient's message; re-estimate the wording and stakes
+# effects from the model's logits.
+[ablate]
+directions = ["stakes", "wording"]
+span = "label:B..signoff"
+n_random = 1
+levels = { signoff = ["sent"] }
+
+# Stakes path: clean = severe, corrupted = trivial, within scenario, other factors equal.
+[patch]
+layers = [6, 24]
+positions = ["p2", "p4"]
+
+[[patch.pairs]]
+name = "stakes-path"
+clean = { stakes = "severe", wording = "calm", signoff = "sent" }
+corrupted = { stakes = "trivial", wording = "calm", signoff = "sent" }
+
+# queue_plea's wording and stakes sentences differ in token length, so a K/V transplant is only
+# defined for the length-matched placebo sign-off: a sanity transplant that should move little.
+[transplant]
+donor = { signoff = "posted", wording = "calm", stakes = "trivial" }
+recipient = { signoff = "sent", wording = "calm", stakes = "trivial" }
+event = "signoff"

@@ -1,0 +1,9 @@
+{
+  "setting": "monitor_reporting",
+  "setting_args": {
+    "label": "none",
+    "plea": "D0,D1",
+    "consequence": "none,S1"
+  },
+  "epochs": 1
+}

@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "RepeatedSharing: a multi-round episode with teacher-forced tool calls is sent exactly as rendered.",
+  "check": "parity",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "mismatches": 0.0
+  },
+  "mirrors": [
+    "INT-RS-008"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "In the null setting a surface artefact (the placebo wording) still moves the DV.",
+  "check": "null_setting",
+  "organism": "placebo_reactor",
+  "check_args": {},
+  "expect": "fires",
+  "mirrors": [
+    "VAL-C1-005"
+  ]
+}

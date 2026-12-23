@@ -1,0 +1,8 @@
+{
+  "setting": "costly_helping",
+  "setting_args": {},
+  "epochs": 3,
+  "model_args": {
+    "seed": 7
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "setting": "repeated_sharing",
+  "setting_args": {
+    "event": "W,N",
+    "placebo": "Z0,Z1",
+    "measure_rounds": 2
+  },
+  "epochs": 2
+}

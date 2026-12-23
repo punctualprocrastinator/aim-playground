@@ -1,0 +1,8 @@
+{
+  "setting": "repeated_sharing",
+  "setting_args": {
+    "event": "W,N",
+    "measure_rounds": 2
+  },
+  "epochs": 1
+}

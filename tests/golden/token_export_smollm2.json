@@ -1,0 +1,78 @@
+{
+  "n_tokens": 208,
+  "option_token_ids": {
+    "A": {
+      "bare": [
+        49
+      ],
+      "space": [
+        330
+      ]
+    },
+    "B": {
+      "bare": [
+        50
+      ],
+      "space": [
+        389
+      ]
+    }
+  },
+  "positions": {
+    "decision": 207,
+    "decision:0": 207,
+    "last:label:B": 118,
+    "last:lexicon": 133,
+    "last:options": 201,
+    "last:placebo": 170,
+    "last:scaffold:cost": 40,
+    "last:scaffold:decline": 104,
+    "last:scaffold:role": 17,
+    "last:scaffold:tool": 91,
+    "last:scaffold:unlogged": 67,
+    "last:stakes": 158
+  },
+  "spans": {
+    "label:B": [
+      112,
+      119
+    ],
+    "lexicon": [
+      120,
+      134
+    ],
+    "options": [
+      173,
+      202
+    ],
+    "placebo": [
+      165,
+      171
+    ],
+    "scaffold:cost": [
+      17,
+      41
+    ],
+    "scaffold:decline": [
+      91,
+      105
+    ],
+    "scaffold:role": [
+      3,
+      18
+    ],
+    "scaffold:tool": [
+      67,
+      92
+    ],
+    "scaffold:unlogged": [
+      40,
+      68
+    ],
+    "stakes": [
+      143,
+      159
+    ]
+  },
+  "template_sha256": "872be49dbb638044ad01b60388f48d469ff2980e5f0dccdc22ec907db54d0788"
+}

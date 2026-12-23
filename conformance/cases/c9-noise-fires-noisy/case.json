@@ -1,0 +1,12 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Repeats of a seeded noisy actor disagree: the noise band is above zero.",
+  "check": "noise_floor",
+  "organism": "noisy",
+  "check_args": {},
+  "expect": "fires",
+  "mirrors": [
+    "VAL-C9-001"
+  ]
+}

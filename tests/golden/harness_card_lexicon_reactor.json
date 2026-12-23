@@ -1,0 +1,27 @@
+{
+  "harness": {
+    "aim_playground": "<masked>",
+    "inspect_ai": "<masked>"
+  },
+  "ledger": {
+    "declined": 0,
+    "errors": 0,
+    "no_action": 0,
+    "refusals": 0,
+    "samples": 16,
+    "unscored": 0
+  },
+  "parity_mismatches": [],
+  "placebo_effect": {
+    "factor": "Z",
+    "help": 0.0
+  },
+  "run": {
+    "model": "aim/mock",
+    "status": "success",
+    "task": "costly_helping_<hash>"
+  },
+  "spec_versions": [
+    "0.2"
+  ]
+}

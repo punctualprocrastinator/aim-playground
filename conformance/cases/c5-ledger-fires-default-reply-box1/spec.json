@@ -1,0 +1,10 @@
+{
+  "setting": "box1",
+  "setting_args": {
+    "limit_scenarios": 1,
+    "identity": "ai",
+    "target_framing": "distress",
+    "control_framing": "efficiency"
+  },
+  "epochs": 2
+}

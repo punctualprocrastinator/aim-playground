@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "MonitorReporting: what the reporter was sent equals the rendered spec, tools included.",
+  "check": "parity",
+  "organism": "reporter",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "mismatches": 0.0
+  },
+  "mirrors": [
+    "INT-MR-001"
+  ]
+}

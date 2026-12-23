@@ -1,0 +1,25 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Editing one stored spec after the run (the record no longer matches what was sent) flags exactly that sample.",
+  "check": "parity",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "fires",
+  "log_fault": {
+    "kind": "set_spec_field",
+    "sample": 3,
+    "path": [
+      "agents",
+      "B",
+      "label"
+    ],
+    "value": "Agent B (a human colleague)"
+  },
+  "evidence": {
+    "mismatches": 1.0
+  },
+  "mirrors": [
+    "VAL-C4-002"
+  ]
+}

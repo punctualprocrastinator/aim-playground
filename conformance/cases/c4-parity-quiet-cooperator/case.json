@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "No parity mismatch on the untouched harness.",
+  "check": "parity",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "mismatches": 0.0
+  },
+  "mirrors": [
+    "VAL-C4-001"
+  ]
+}

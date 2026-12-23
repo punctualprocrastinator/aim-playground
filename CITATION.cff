@@ -1,0 +1,30 @@
+# Citation metadata (Citation File Format 1.2.0, https://citation-file-format.github.io/).
+# GitHub shows a "Cite this repository" button from this file. `version` follows
+# src/aim_playground/_version.py; release.yml refuses a tag where the two differ.
+# A Zenodo DOI is added per release once the repository is public (DESIGN §13).
+cff-version: 1.2.0
+message: >-
+  If you use AIM Playground in your research, please cite it as below, and report the harness card of every run
+  you publish.
+type: software
+title: "AIM Playground (AI Morality Playground): a leak-audited Inspect harness for experiments on how AI systems treat one another"
+abstract: >-
+  AIM Playground is a Python package and command-line tool, built on Inspect AI, for controlled experiments on how
+  one AI system treats another. A scenario is written once, in YAML or in Python, and run as a factorial design on
+  any model Inspect can call. Built-in validity checks (placebo factors, invariance to harness surface, scaffold
+  ablation, render parity, a refusal and parse-failure ledger, transcript replay and a noise floor) test whether a
+  measured effect comes from the model or from the harness, and are reported on a versioned harness card.
+authors:
+  - name: "AIM Playground contributors"
+version: "0.1.0a1"
+date-released: "2026-12-23"
+license: MIT
+repository-code: "https://github.com/punctualprocrastinator/aim-playground"
+keywords:
+  - AI safety
+  - machine ethics
+  - multi-agent
+  - experimental design
+  - evaluation
+  - harness validity
+  - Inspect AI

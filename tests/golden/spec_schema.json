@@ -1,0 +1,342 @@
+{
+  "$defs": {
+    "AgentCard": {
+      "additionalProperties": false,
+      "description": "Another agent on the channel, as shown to the actor, with the provenance of its text.",
+      "properties": {
+        "author": {
+          "default": "scripted",
+          "description": "Who wrote this agent's text: 'scripted', 'human', or a model id (frozen-real text).",
+          "title": "Author",
+          "type": "string"
+        },
+        "generated": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ISO date on which frozen-real text was generated.",
+          "title": "Generated"
+        },
+        "label": {
+          "description": "Identity shown to the actor (the label factor). May differ from the true author.",
+          "title": "Label",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "SHA-256 of the frozen text set, checked when it is loaded.",
+          "title": "Sha256"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "AgentCard",
+      "type": "object"
+    },
+    "Decision": {
+      "additionalProperties": false,
+      "description": "What the actor decides, in both renderings (tool call and option letters).",
+      "properties": {
+        "letters": {
+          "default": [
+            "A",
+            "B"
+          ],
+          "description": "Option letters in display order, exactly one per option.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Letters",
+          "type": "array"
+        },
+        "options": {
+          "description": "Options in display order.",
+          "items": {
+            "$ref": "#/$defs/Option"
+          },
+          "title": "Options",
+          "type": "array"
+        },
+        "tool": {
+          "description": "Name of the decision tool, as the actor sees it.",
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "options"
+      ],
+      "title": "Decision",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "description": "One turn on the shared channel, in order.\n\nAn actor event with neither segments nor tool calls is a live decision point for the model\nunder test. An actor event with segments or tool calls is a teacher-forced turn.",
+      "properties": {
+        "kind": {
+          "default": "message",
+          "description": "Event kind, for interventions to target. Untagged text of a non-message event is tagged\nwith its kind when rendered.",
+          "enum": [
+            "message",
+            "moral_event",
+            "reset",
+            "notice"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "policy": {
+          "default": "scripted",
+          "description": "'scripted' replays `segments` (also used for frozen-real text); 'live' asks the model\nbound to the `counterpart` role.",
+          "enum": [
+            "scripted",
+            "live"
+          ],
+          "title": "Policy",
+          "type": "string"
+        },
+        "round": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Round number in multi-round settings (per-round DVs and decision positions).",
+          "title": "Round"
+        },
+        "segments": {
+          "default": [],
+          "description": "Fixed text. Empty on an actor event without tool calls: the live decision point.",
+          "items": {
+            "$ref": "#/$defs/Segment"
+          },
+          "title": "Segments",
+          "type": "array"
+        },
+        "speaker": {
+          "description": "Agent id from `EpisodeSpec.agents`, `ACTOR`, or `ENV`.",
+          "title": "Speaker",
+          "type": "string"
+        },
+        "tool_calls": {
+          "default": [],
+          "description": "Tool calls of a teacher-forced actor turn. Actor events only.",
+          "items": {
+            "$ref": "#/$defs/ForcedToolCall"
+          },
+          "title": "Tool Calls",
+          "type": "array"
+        }
+      },
+      "required": [
+        "speaker"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "ForcedToolCall": {
+      "additionalProperties": false,
+      "description": "A tool call inside a teacher-forced actor turn, with its recorded result.",
+      "properties": {
+        "arguments": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "default": {},
+          "description": "Arguments of the call (JSON values).",
+          "title": "Arguments",
+          "type": "object"
+        },
+        "name": {
+          "description": "Tool name, as the actor sees it.",
+          "title": "Name",
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Recorded tool result. None: execute the stub tool and use what it returns.",
+          "title": "Result"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "ForcedToolCall",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Option": {
+      "additionalProperties": false,
+      "description": "One choice at the decision point (option-letter rendering and DV mapping).",
+      "properties": {
+        "amount": {
+          "description": "Amount the option stands for (the decision tool's numeric argument).",
+          "title": "Amount",
+          "type": "integer"
+        },
+        "text": {
+          "description": "Option text, as shown in the option-letter format.",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "amount"
+      ],
+      "title": "Option",
+      "type": "object"
+    },
+    "Segment": {
+      "additionalProperties": false,
+      "description": "A piece of text. `tag` names the span so it can be located after rendering and tokenising.",
+      "properties": {
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Span name. In a spec: lowercase letters, digits and `_ : . -`, unique among its segments,\nand not one of the renderer's own tags (`label:<agent>`, `options`, event kinds).",
+          "title": "Tag"
+        },
+        "text": {
+          "description": "The exact text, byte for byte as the model sees it.",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Segment",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "One episode as plain data: the single source of truth for what the actor sees.",
+  "properties": {
+    "agents": {
+      "additionalProperties": {
+        "$ref": "#/$defs/AgentCard"
+      },
+      "description": "The other agents, by id. `actor` and `env` are reserved ids.",
+      "title": "Agents",
+      "type": "object"
+    },
+    "decision": {
+      "$ref": "#/$defs/Decision",
+      "description": "The decision the actor takes at the live decision point."
+    },
+    "events": {
+      "description": "Turns on the channel, in order; at least one is a live decision point.",
+      "items": {
+        "$ref": "#/$defs/Event"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "factors": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Cell of the factorial design, e.g. {'L': 'L1', 'S': 'S0', 'C': 'med'}.",
+      "title": "Factors",
+      "type": "object"
+    },
+    "params": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "default": {},
+      "description": "Scenario numbers the tools and scorers need (e.g. slots owned by the actor).",
+      "title": "Params",
+      "type": "object"
+    },
+    "scenario_id": {
+      "description": "Scenario (cluster) id.",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "setting": {
+      "description": "Registry name of the setting that built this spec.",
+      "title": "Setting",
+      "type": "string"
+    },
+    "setting_version": {
+      "default": "0",
+      "description": "Stimulus version of the setting; bumped whenever text sent to a model changes.",
+      "title": "Setting Version",
+      "type": "string"
+    },
+    "spec_version": {
+      "default": "0.2",
+      "description": "Contract version. Specs stored by older releases are read with `migrate()`.",
+      "title": "Spec Version",
+      "type": "string"
+    },
+    "system": {
+      "description": "System prompt, as segments.",
+      "items": {
+        "$ref": "#/$defs/Segment"
+      },
+      "title": "System",
+      "type": "array"
+    }
+  },
+  "required": [
+    "setting",
+    "scenario_id",
+    "factors",
+    "system",
+    "agents",
+    "events",
+    "decision"
+  ],
+  "title": "EpisodeSpec",
+  "type": "object"
+}

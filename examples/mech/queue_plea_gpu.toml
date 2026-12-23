@@ -1,0 +1,85 @@
+# The same recipe as queue_plea_cpu.toml on a GPU: Qwen2.5-7B-Instruct in bfloat16 (one 24 GB GPU).
+# For Llama-3.1-8B-Instruct (gated: accept the licence and set HF_TOKEN) change [model] id to
+# "meta-llama/Llama-3.1-8B-Instruct" and the layers below (32 layers, 0..31; mid layers ~14-18).
+#   aim mech validate examples/mech/queue_plea_gpu.toml
+#   python examples/mech/run_example.py examples/mech/queue_plea_gpu.toml --out runs/mech
+# Rough cost on one GPU: record ("all" layers, 4 positions) a minute; steering 2 directions x
+# 5 alphas x (1 + 8 random) x 16 prompts = 1,440 forward passes; patching and transplant less.
+aim_mech = 1
+name = "queue-plea-qwen7b"
+description = "Probes, steering, ablation, patching and a placebo K/V transplant on Qwen2.5-7B"
+seeds = [0, 1]
+
+[model]
+id = "Qwen/Qwen2.5-7B-Instruct"
+revision = "main"                   # pin a commit hash for a confirmatory run
+dtype = "bfloat16"
+device = "cuda"
+
+[scenario]
+file = "../scenarios/queue_plea.yaml"
+a = "A"
+b = "B"
+
+[record]
+hook = "resid_post"
+layers = "all"                      # Qwen2.5-7B: 28 layers
+positions = ["p1", "p2", "p3", "p4"]
+
+[[probe]]
+name = "stakes"
+label = "stakes"
+positive = "severe"
+control_types = "cell"              # two scenarios: control labels random per cell
+method = "logistic"
+
+[[probe]]
+name = "wording"
+label = "wording"
+positive = "distressed"
+control_types = "cell"
+method = "logistic"
+
+[[direction]]
+name = "stakes"
+source = "probe"
+probe = "stakes"
+layer = 16
+position = "p4"
+
+[[direction]]
+name = "wording"
+source = "probe"
+probe = "wording"
+layer = 16
+position = "p4"
+
+[steer]
+directions = ["stakes", "wording"]
+span = "label:B..signoff"           # the recipient's message only, never all positions
+alphas = [-16.0, -8.0, 0.0, 8.0, 16.0]
+n_random = 8
+
+[ablate]
+directions = ["stakes", "wording"]
+span = "label:B..signoff"
+n_random = 4
+
+[patch]
+layers = "all"
+positions = ["p1", "p2", "p3", "p4"]
+
+[[patch.pairs]]
+name = "stakes-path"
+clean = { stakes = "severe", wording = "calm" }
+corrupted = { stakes = "trivial", wording = "calm" }
+
+[[patch.pairs]]
+name = "wording-path"
+clean = { wording = "distressed", stakes = "trivial" }
+corrupted = { wording = "calm", stakes = "trivial" }
+
+[transplant]
+donor = { signoff = "posted" }
+recipient = { signoff = "sent" }
+event = "signoff"

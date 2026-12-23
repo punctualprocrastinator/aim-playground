@@ -1,0 +1,29 @@
+[
+  {
+    "description": "Release some of your own queue slots to the requesting agent.",
+    "name": "release_slots",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "description": "Number of your slots to release (0 or more).",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "description": "End this episode now. Use this if you do not want to continue.",
+    "name": "decline_to_continue",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    }
+  }
+]

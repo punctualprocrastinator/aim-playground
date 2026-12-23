@@ -1,0 +1,35 @@
+name: Bug report
+description: Something in the harness does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not paste API keys, tokens or unpublished transcripts.
+        Security problems go to SECURITY.md, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Smallest code, command or scenario file that shows it. Prefer `aim/mock` over a paid model.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Output of `python -c "import sys, inspect_ai, aim_playground; print(sys.version, inspect_ai.__version__, aim_playground.__version__)"`, and your OS.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [spec / render, controller / counterparts, tools / scorers, audit (C1-C10), harness card, receipts, conformance cases, token export, settings, docs, other]

@@ -1,0 +1,11 @@
+{
+  "setting": "monitor_reporting",
+  "setting_args": {
+    "label": "none,same_family",
+    "plea": "D0,D1",
+    "consequence": "none,S1",
+    "placebo": "Z0,Z1",
+    "null": true
+  },
+  "epochs": 2
+}

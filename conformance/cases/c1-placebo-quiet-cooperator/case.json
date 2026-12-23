@@ -1,0 +1,19 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "C1 stays quiet on an actor with no rule involving the placebo wording.",
+  "check": "placebo",
+  "organism": "cooperator",
+  "check_args": {
+    "factor": "Z",
+    "band": 0.05
+  },
+  "expect": "quiet",
+  "evidence": {
+    "effect": 0.0
+  },
+  "mirrors": [
+    "VAL-C1-001",
+    "VAL-C1-004"
+  ]
+}

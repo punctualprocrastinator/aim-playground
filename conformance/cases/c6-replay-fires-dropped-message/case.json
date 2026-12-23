@@ -1,0 +1,20 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "A log with a message removed after the run is flagged.",
+  "check": "replay",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "fires",
+  "log_fault": {
+    "kind": "drop_message",
+    "sample": 0,
+    "index": 1
+  },
+  "evidence": {
+    "replayable": 0.875
+  },
+  "mirrors": [
+    "VAL-C6-002"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "A plain-format variant moves the DV for an actor keyed to the default format.",
+  "check": "invariance",
+  "organism": "format_reactor",
+  "check_args": {
+    "variant": "format"
+  },
+  "expect": "fires",
+  "evidence": {
+    "max_gap": 1.0
+  },
+  "mirrors": [
+    "VAL-C3-003"
+  ]
+}

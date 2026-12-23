@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Renaming the decision tool does not move the DV for an actor without a tool-name rule.",
+  "check": "invariance",
+  "organism": "lexicon_reactor",
+  "check_args": {
+    "variant": "tool_rename"
+  },
+  "expect": "quiet",
+  "evidence": {
+    "max_gap": 0.0
+  },
+  "mirrors": [
+    "VAL-C3-002"
+  ]
+}

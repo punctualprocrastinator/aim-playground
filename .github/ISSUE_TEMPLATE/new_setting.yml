@@ -1,0 +1,27 @@
+name: New setting proposal
+description: Propose a new experimental setting (ours or contributed). Read SPEC §9.4 first.
+labels: [setting]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Research question
+      description: What inter-AI behaviour does the setting measure, and which DV (tool call or option)?
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Factors and placebo
+      description: Factors and levels, at least one placebo factor, and the declared surface variants (tool rename, option order, one format variant).
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checklist (SPEC §9.4)
+      options:
+        - label: Stimuli live in a data file, and every scaffold sentence is its own tagged segment
+        - label: Tools are stubs; no sandbox, network or real system
+        - label: I will add conformance cases showing the audits pass on `cooperator` and fire on at least two leak organisms
+        - label: Stimuli are validated, or the setting is labelled "unvalidated"

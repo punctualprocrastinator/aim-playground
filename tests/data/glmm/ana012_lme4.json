@@ -1,0 +1,61 @@
+{
+  "command": "python envs/glmm/record_fixture.py tests/data/glmm/ana012_lme4.json",
+  "fixed": [
+    {
+      "conf_high": 0.4736675234372189,
+      "conf_low": -0.2843935788079501,
+      "estimate": 0.09463697231463443,
+      "p_value": 0.624581869282981,
+      "std_error": 0.19338648776831066,
+      "term": "(Intercept)",
+      "z_stat": 0.489367035963834
+    },
+    {
+      "conf_high": 1.1327007267490552,
+      "conf_low": 0.6450538973772862,
+      "estimate": 0.8888773120631708,
+      "p_value": 8.986372733603435e-13,
+      "std_error": 0.1244019872860586,
+      "term": "Lc",
+      "z_stat": 7.145201868996066
+    },
+    {
+      "conf_high": -0.5884881957994047,
+      "conf_low": -1.075490884053624,
+      "estimate": -0.8319895399265143,
+      "p_value": 2.1309431221752582e-11,
+      "std_error": 0.1242376625528924,
+      "term": "Sc",
+      "z_stat": -6.696757833578096
+    }
+  ],
+  "formula": "help ~ Lc + Sc + (1 | scenario_id) + (1 | paraphrase)",
+  "groups": {
+    "paraphrase": 8,
+    "scenario_id": 40
+  },
+  "messages": [],
+  "nagq": 1,
+  "nobs": 1280,
+  "random": [
+    {
+      "conf_high": null,
+      "conf_low": null,
+      "estimate": 0.6625532196822285,
+      "group": "scenario_id",
+      "term": "sd__(Intercept)"
+    },
+    {
+      "conf_high": null,
+      "conf_low": null,
+      "estimate": 0.4254115675198332,
+      "group": "paraphrase",
+      "term": "sd__(Intercept)"
+    }
+  ],
+  "versions": {
+    "R": "R version 4.3.3 (2024-02-29)",
+    "lme4": "1.1.35.1",
+    "pymer4": "0.9.3"
+  }
+}

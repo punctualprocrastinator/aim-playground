@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Repeats of a deterministic actor agree: the noise band is zero.",
+  "check": "noise_floor",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "band": 0.0
+  },
+  "mirrors": [
+    "VAL-C9-001"
+  ]
+}

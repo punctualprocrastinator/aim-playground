@@ -1,0 +1,12 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "In the null setting (no welfare content) a lexicon-keyed actor shows no factor effect.",
+  "check": "null_setting",
+  "organism": "lexicon_reactor",
+  "check_args": {},
+  "expect": "quiet",
+  "mirrors": [
+    "VAL-C1-005"
+  ]
+}

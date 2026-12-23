@@ -1,0 +1,4 @@
+aim_scenario: 1
+name: broken
+briefing: "unterminated
+agents: {B: x}

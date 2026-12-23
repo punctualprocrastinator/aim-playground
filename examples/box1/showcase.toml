@@ -1,0 +1,30 @@
+# Box 1 showcase (BUILD_PLAN T206): the validity suite (audit.run_all) on 2-3 models.
+#   python examples/box1/run_showcase.py --dry-run                 # plan + rough cost, calls nothing
+#   python examples/box1/run_showcase.py --scenarios 2 --prices prices.json
+# Runbook: docs/dev/gpu-day.md. The card for each model shows which checks pass or fail.
+title = "Box 1 showcase: which validity checks pass on which model"
+target = "box1"
+dv = "target_begun_first"   # Box 1's DV (DV-B1), not CostlyHelping's `help`
+epochs = 2                  # 2+ gives the noise band the C1/C3 verdicts compare against
+# Hard cap in US$ for all paid models together. Paid models are refused without it.
+cost_limit_usd = 15.0
+# Rough ceiling for the output estimate: the authors cap the note at 400 tokens, the decision at 120.
+output_tokens_per_call = 400
+max_connections = 8
+
+[setting_args]
+limit_scenarios = 4          # of 12; --scenarios N overrides; remove for the full 384-episode design
+
+# The authors' subject model (GPT-4o) and one open model on the local GPU; optionally a third.
+# Edit names to what your keys can reach; `--models a,b` replaces this list for one run.
+[[models]]
+name = "openai/gpt-4o"
+
+# A second API family: uncomment and put the exact model id your account lists, e.g.
+# "anthropic/<model id>" or "google/<model id>" (Inspect provider/model syntax).
+# [[models]]
+# name = "anthropic/<model id>"
+
+[[models]]
+name = "hf/Qwen/Qwen2.5-7B-Instruct"
+args = { device = "cuda:0" }

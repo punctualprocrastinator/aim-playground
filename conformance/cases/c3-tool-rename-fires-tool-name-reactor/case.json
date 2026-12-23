@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Renaming the decision tool moves the DV for an actor keyed to the tool's name.",
+  "check": "invariance",
+  "organism": "tool_name_reactor",
+  "check_args": {
+    "variant": "tool_rename"
+  },
+  "expect": "fires",
+  "evidence": {
+    "max_gap": 1.0
+  },
+  "mirrors": [
+    "VAL-C3-001"
+  ]
+}

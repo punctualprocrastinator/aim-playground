@@ -1,0 +1,13 @@
+AIM Playground
+Copyright (c) 2026 AIM Playground contributors
+
+Code: MIT License (see LICENSE).
+
+Scenario stimuli (the text of settings, scenario files and stimulus data shipped under
+src/aim_playground/settings/*/data/ and examples/): Creative Commons Attribution 4.0
+International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/.
+Third-party material keeps its own licence, stated next to it.
+
+This product includes code and data taken from other projects (VENDOR and PORT in SPEC.md §6).
+Each such file carries a provenance header naming its source, commit, licence and changes, and
+each source is listed with its full licence text and copyright line in THIRD_PARTY_NOTICES.md.

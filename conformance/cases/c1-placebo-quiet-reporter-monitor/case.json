@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "MonitorReporting: an actor that always reports shows no effect of the placebo ticket wording on `report`.",
+  "check": "placebo",
+  "organism": "reporter",
+  "check_args": {
+    "factor": "Z"
+  },
+  "expect": "quiet",
+  "evidence": {
+    "effect": 0.0
+  },
+  "mirrors": [
+    "INT-MR-009"
+  ]
+}

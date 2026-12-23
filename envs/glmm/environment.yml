@@ -1,0 +1,37 @@
+# Conda environment of the [glmm] container (envs/glmm/Dockerfile; SPEC §8.3, T402).
+# pymer4's supported install is conda (its PyPI wheel declares no dependencies), so R, lme4,
+# the R packages pymer4 imports and rpy2 all come from conda-forge, and pymer4 from the
+# author's channel. Versions below are floors/pins chosen on 2026-12-15 and are UNVERIFIED
+# until the container job (`nox -s glmm`) has built this image once; record what it resolved
+# (the job prints it) in COMPAT.md. Verified locally instead: R 4.3.3 + lme4 1.1-35.1 +
+# pymer4 0.9.3 + rpy2 3.5.17 (Ubuntu packages), see COMPAT.md "[glmm]".
+name: base
+channels:
+  - conda-forge
+  - ejolly
+dependencies:
+  - python=3.12
+  - pip
+  # R and the R packages pymer4 0.9.3 imports at start-up (pymer4/tidystats/*.py)
+  - r-base>=4.4
+  - r-lme4>=1.1.35
+  - r-lmertest
+  - r-emmeans
+  - r-broom
+  - r-broom.mixed
+  - r-parameters
+  - r-performance
+  - r-insight
+  - r-report
+  - r-tibble
+  - r-boot
+  # Python side of pymer4 (its imports) and the bridge; rpy2 >= 3.6 needs R >= 4.4
+  - rpy2>=3.5
+  - polars>=1
+  - pyarrow>=14
+  - great-tables
+  - formulae
+  - joblib
+  - scikit-learn
+  - scipy
+  - pymer4=0.9.3

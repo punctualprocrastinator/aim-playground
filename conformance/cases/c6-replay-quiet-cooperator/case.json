@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Clean transcripts are rebuilt fully from the spec and the logged events.",
+  "check": "replay",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "replayable": 1.0
+  },
+  "mirrors": [
+    "VAL-C6-002"
+  ]
+}

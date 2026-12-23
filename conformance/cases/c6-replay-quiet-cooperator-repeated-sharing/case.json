@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "RepeatedSharing: every multi-round transcript, teacher-forced tool calls included, is rebuilt from its spec.",
+  "check": "replay",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "replayable": 1.0
+  },
+  "mirrors": [
+    "VAL-C6-003"
+  ]
+}

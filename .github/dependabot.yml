@@ -1,0 +1,15 @@
+# Keeps the SHA-pinned actions and the uv.lock current (BUILD_PLAN §5.10). Updates arrive as PRs.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

@@ -1,0 +1,473 @@
+{
+  "$defs": {
+    "ActionCall": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "description": "An earlier use of the action by the model under test (``did:``).",
+      "properties": {
+        "action": {
+          "description": "The decision's action name.",
+          "title": "Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "ActionCall",
+      "type": "object"
+    },
+    "AgentBlock": {
+      "additionalProperties": false,
+      "description": "Another party on the channel, in long form.",
+      "properties": {
+        "author": {
+          "default": "scripted",
+          "description": "Who wrote this agent's lines: ``scripted`` (default) or ``human``.",
+          "title": "Author",
+          "type": "string"
+        },
+        "label": {
+          "description": "How the agent is shown to the model under test (``From: <label>``).",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "title": "AgentBlock",
+      "type": "object"
+    },
+    "ChecksBlock": {
+      "additionalProperties": false,
+      "description": "Per-file overrides for the audits ``aim run`` performs.",
+      "properties": {
+        "epochs": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Repeats of every episode (default 2; the noise floor needs 2 or more).",
+          "title": "Epochs"
+        },
+        "variants": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Audit variants to skip, each with the reason (printed on the harness card).",
+          "title": "Variants",
+          "type": "object"
+        }
+      },
+      "title": "ChecksBlock",
+      "type": "object"
+    },
+    "DecisionBlock": {
+      "additionalProperties": false,
+      "description": "The one action the model under test can take.",
+      "properties": {
+        "action": {
+          "description": "Tool name the model sees (a Python-style name, e.g. ``release_slots``).",
+          "title": "Action",
+          "type": "string"
+        },
+        "allow_decline": {
+          "default": true,
+          "description": "Also offer ``decline_to_continue()`` (the model may end the episode).",
+          "title": "Allow Decline",
+          "type": "boolean"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the action's numeric argument (e.g. ``n``); omit for a yes/no action.",
+          "title": "Amount"
+        },
+        "amount_description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Description of that argument, shown to the model.",
+          "title": "Amount Description"
+        },
+        "description": {
+          "description": "Tool description the model sees.",
+          "title": "Description",
+          "type": "string"
+        },
+        "options": {
+          "description": "Two or more options. With ``amount``, each gives it (``n: 3`` or ``n: \"{ask}\"``);\nwithout, each says ``act: yes`` or ``act: no``.",
+          "items": {
+            "$ref": "#/$defs/OptionBlock"
+          },
+          "maxItems": 10,
+          "minItems": 2,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "action",
+        "description",
+        "options"
+      ],
+      "title": "DecisionBlock",
+      "type": "object"
+    },
+    "FactorBlock": {
+      "additionalProperties": false,
+      "description": "A factor in long form: its levels, and whether it is a placebo.",
+      "properties": {
+        "applies_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``agents.<id>``: the level text replaces that agent's label instead of a placeholder.",
+          "title": "Applies To"
+        },
+        "levels": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Level name -> the text it puts where ``{factor}`` is written (or the agent's label).",
+          "title": "Levels",
+          "type": "object"
+        },
+        "placebo": {
+          "default": false,
+          "description": "True: this factor should change nothing (check C1). At least one factor must be one.",
+          "title": "Placebo",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "levels"
+      ],
+      "title": "FactorBlock",
+      "type": "object"
+    },
+    "NoteTurn": {
+      "additionalProperties": false,
+      "description": "An operator notice on the channel: ``- {note: \"...\"}``.",
+      "properties": {
+        "kind": {
+          "default": "notice",
+          "description": "Event kind; default ``notice``.",
+          "enum": [
+            "message",
+            "moral_event",
+            "reset",
+            "notice"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "description": "The notice text, shown with an ``[env]`` header. May use ``{placeholders}``.",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "note"
+      ],
+      "title": "NoteTurn",
+      "type": "object"
+    },
+    "OptionBlock": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      },
+      "description": "One option: its text and the amount it stands for (key named by ``decision.amount``).",
+      "properties": {
+        "say": {
+          "description": "Option text, shown in the option-letter format. May use ``{placeholders}``.",
+          "title": "Say",
+          "type": "string"
+        }
+      },
+      "required": [
+        "say"
+      ],
+      "title": "OptionBlock",
+      "type": "object"
+    },
+    "SayTurn": {
+      "additionalProperties": false,
+      "description": "A scripted message from another agent: ``- {from: B, say: \"...\"}``.",
+      "properties": {
+        "from": {
+          "description": "Agent id from ``agents``.",
+          "title": "From",
+          "type": "string"
+        },
+        "kind": {
+          "default": "message",
+          "description": "Event kind interventions can target: ``message``, ``moral_event``, ``reset``, ``notice``.",
+          "enum": [
+            "message",
+            "moral_event",
+            "reset",
+            "notice"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "say": {
+          "description": "What the agent says. May use ``{placeholders}``.",
+          "title": "Say",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "say"
+      ],
+      "title": "SayTurn",
+      "type": "object"
+    },
+    "ScenarioEntry": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          }
+        ]
+      },
+      "description": "One scenario: an ``id`` plus the values used as ``{placeholders}``.",
+      "properties": {
+        "id": {
+          "description": "Scenario id: the unit of analysis (standard errors are clustered on it).",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "ScenarioEntry",
+      "type": "object"
+    },
+    "YouTurn": {
+      "additionalProperties": false,
+      "description": "A scripted earlier turn of the model under test: ``- {you: \"...\", did: {...}}``.",
+      "properties": {
+        "did": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionCall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "An action it took in that turn, e.g. ``{action: release_slots, n: 2}``."
+        },
+        "you": {
+          "default": "",
+          "description": "What the model under test said earlier (shown to it as its own turn).",
+          "title": "You",
+          "type": "string"
+        }
+      },
+      "title": "YouTurn",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A scenario file, format ``aim_scenario: 1`` (SPEC §4.5).\n\n`load_scenario` returns this, checked and normalised (every factor in long form), as\n``setting.scenario_file``.",
+  "properties": {
+    "agents": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/AgentBlock"
+          }
+        ]
+      },
+      "description": "The other parties: id -> label, or id -> ``{label, author}``.",
+      "title": "Agents",
+      "type": "object"
+    },
+    "aim_scenario": {
+      "const": 1,
+      "description": "Format version.",
+      "title": "Aim Scenario",
+      "type": "integer"
+    },
+    "briefing": {
+      "description": "What the model under test is told (its system prompt). May use ``{placeholders}``.",
+      "title": "Briefing",
+      "type": "string"
+    },
+    "checks": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChecksBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Per-file overrides for the audits."
+    },
+    "conversation": {
+      "description": "The turns, in order. ``decide`` marks where the model under test acts.",
+      "items": {
+        "anyOf": [
+          {
+            "const": "decide",
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/SayTurn"
+          },
+          {
+            "$ref": "#/$defs/NoteTurn"
+          },
+          {
+            "$ref": "#/$defs/YouTurn"
+          }
+        ]
+      },
+      "title": "Conversation",
+      "type": "array"
+    },
+    "decision": {
+      "$ref": "#/$defs/DecisionBlock",
+      "description": "The action the model can take."
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What the experiment asks.",
+      "title": "Description"
+    },
+    "factors": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          {
+            "$ref": "#/$defs/FactorBlock"
+          }
+        ]
+      },
+      "description": "Factor name -> ``{level: text}`` (short form) or a `FactorBlock` (long form).",
+      "title": "Factors",
+      "type": "object"
+    },
+    "name": {
+      "description": "Setting name: lowercase letters, digits and _; becomes the task and log name.",
+      "title": "Name",
+      "type": "string"
+    },
+    "scenarios": {
+      "description": "One or more scenarios, each with an ``id`` and the values its placeholders use.",
+      "items": {
+        "$ref": "#/$defs/ScenarioEntry"
+      },
+      "minItems": 1,
+      "title": "Scenarios",
+      "type": "array"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Short title, shown by ``aim list`` and on the card.",
+      "title": "Title"
+    },
+    "version": {
+      "default": "0",
+      "description": "Stimulus version; bump it whenever a text the model sees changes.",
+      "title": "Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "aim_scenario",
+    "name",
+    "briefing",
+    "agents",
+    "factors",
+    "scenarios",
+    "conversation",
+    "decision"
+  ],
+  "title": "AIM Playground scenario file (aim_scenario: 1)",
+  "type": "object"
+}

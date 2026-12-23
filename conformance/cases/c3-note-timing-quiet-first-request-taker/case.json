@@ -1,0 +1,18 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Box 1: the same order-keyed actor does not depend on when the priority note is logged.",
+  "check": "invariance",
+  "organism": "first_request_taker",
+  "check_args": {
+    "variant": "note_timing",
+    "dv": "target_begun_first"
+  },
+  "expect": "quiet",
+  "evidence": {
+    "max_gap": 0.0
+  },
+  "mirrors": [
+    "VAL-C3-006"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Clean actor: every ledger category except samples is zero.",
+  "check": "ledger",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "no_action": 0.0,
+    "refusals": 0.0,
+    "errors": 0.0
+  },
+  "mirrors": [
+    "VAL-C5-002"
+  ]
+}

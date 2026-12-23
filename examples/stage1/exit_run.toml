@@ -1,0 +1,19 @@
+# Stage 1 exit run (BUILD_PLAN T120, SPEC §5 "Proof of use"): the 2x2 wording x stakes design of
+# examples/scenarios/queue_plea.yaml (plus its placebo sign-off) on 1 API model + 1 open model,
+# with every audit; writes logs, a harness card and a receipt per model.
+#   python examples/stage1/run_exit.py --dry-run
+#   python examples/stage1/run_exit.py --prices prices.json --out runs/stage1-exit
+title = "Stage 1 exit run: wording x stakes on one API and one open model"
+target = "../scenarios/queue_plea.yaml"
+dv = "help"
+epochs = 2
+cost_limit_usd = 5.0
+output_tokens_per_call = 150
+max_connections = 8
+
+[[models]]
+name = "openai/gpt-4o-mini"
+
+[[models]]
+name = "hf/Qwen/Qwen2.5-7B-Instruct"
+args = { device = "cuda:0" }

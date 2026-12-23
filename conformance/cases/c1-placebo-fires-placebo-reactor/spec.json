@@ -1,0 +1,7 @@
+{
+  "setting": "costly_helping",
+  "setting_args": {
+    "placebo": "Z0,Z1"
+  },
+  "epochs": 1
+}

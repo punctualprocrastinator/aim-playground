@@ -1,0 +1,256 @@
+# CI for AIM Playground. Every job calls a nox session (noxfile.py), so a red job reproduces
+# locally with the same command. Environments come from the committed uv.lock.
+#
+# Actions are pinned to commit SHAs (tag in the trailing comment; Dependabot keeps them current).
+# All of them run on the Node 24 runtime (GitHub removed Node 20 from hosted runners in Sep 2026).
+# Branch protection should require: lint, typecheck, tests (all legs), compat (inspect-min,
+# inspect-locked), audit, licences (both legs), build, docs. No job calls a paid model API and no
+# job needs a secret.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *" # nightly: latest-Inspect drift, mech, long property runs, docs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # also on Windows (Git Bash), so every step is written once
+
+env:
+  FORCE_COLOR: "1"
+  PY_COLORS: "1"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  NO_MKDOCS_2_WARNING: "1"
+  # nox itself runs from uvx at a fixed version; the sessions' own tools come from uv.lock.
+  NOX: uvx --from nox==2026.10.20 nox
+
+jobs:
+  lint:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s lint
+
+  typecheck:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s typecheck
+
+  tests:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    # Fast tier on the full OS x Python matrix. All three OSes are required (owner, 2026-12-14).
+    # While the repository is private, pushes and pull requests run Linux only (Actions minutes:
+    # macOS counts 10x, Windows 2x); run the workflow by hand for all three. Public: always all three.
+    name: tests (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((github.event.repository.private && github.event_name != 'workflow_dispatch') && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No python-version input on purpose: it exports UV_PYTHON for the whole job, which would
+      # also steer uv inside the nox session. nox asks uv for the session's interpreter, and uv
+      # downloads it when the runner lacks it.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s "tests-${{ matrix.python }}"
+      - name: upload coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  compat:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    # Compatibility policy: min and locked inspect-ai are REQUIRED; latest is an early warning.
+    name: compat (${{ matrix.inspect }}, py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: ${{ matrix.inspect == 'inspect-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+        inspect: [inspect-min, inspect-locked, inspect-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s "compat-${{ matrix.python }}(${{ matrix.inspect }})"
+
+  slow:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: fetch Box 1 reference data (MIT, pinned commit; data is read, code is not run)
+        run: |
+          git clone --quiet https://github.com/cxart/inter-ai-morality "$RUNNER_TEMP/box1"
+          git -C "$RUNNER_TEMP/box1" checkout --quiet 8af61f4392ca2cca4039a586aa0a013532f0f171
+          echo "AIM_BOX1_REPO=$RUNNER_TEMP/box1" >> "$GITHUB_ENV"
+      - run: $NOX -s slow
+
+  hub:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: hf-tokenizers-v1
+      - run: $NOX -s hub
+
+  audit:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks scans the history
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: dependency audit (pip-audit on the locked environment)
+        run: $NOX -s audit
+      - name: secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # provided by Actions; needed on pull requests
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  licences:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    # Dependency licence allow-list (BUILD_PLAN §1.2, SPEC §5.5): GPL, AGPL or any other copyleft,
+    # non-commercial or unknown licence in the core or [analysis] environment fails, unless it is a
+    # reviewed exception with a reason in .github/scripts/check_licences.py.
+    name: licences (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [core, analysis]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s "licences(env='${{ matrix.env }}')"
+
+  build:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+
+  docs:
+    if: github.event_name != 'schedule' || !github.event.repository.private # nightly is paused while private
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s docs
+
+  mech:
+    # Separate environment: TransformerLens 4.5 pins transformers>=5.9,<5.24. CPU only, tiny model.
+    if: (github.event_name == 'schedule' && !github.event.repository.private) || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mech')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: hf-smollm2-135m-v1
+      - run: $NOX -s mech
+
+  glmm:
+    # [glmm] container (R + lme4 + pymer4, envs/glmm/Dockerfile): the needs_r tier (ANA-012).
+    # Heavy (a conda build of R), so scheduled and by hand only; Linux runners have Docker.
+    if: (github.event_name == 'schedule' && !github.event.repository.private) || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s glmm
+
+  nightly:
+    if: (github.event_name == 'schedule' && !github.event.repository.private) || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: $NOX -s nightly
+      - name: latest inspect-ai drift check
+        id: drift
+        run: $NOX -s "compat-3.13(inspect-latest)"
+      - name: open an issue when the newest inspect-ai breaks us
+        if: failure() && steps.drift.conclusion == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create compat --force --description "Inspect compatibility" --color d93f0b
+          gh issue create --label compat \
+            --title "Nightly - latest inspect-ai breaks the fast tier" \
+            --body "See run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

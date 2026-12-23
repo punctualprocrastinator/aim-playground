@@ -1,0 +1,17 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "Box 1: prose-only replies (no tool call, so target_begun_first is null in every sample) are counted as no_action for every sample.",
+  "check": "ledger",
+  "organism": null,
+  "check_args": {
+    "category": "no_action"
+  },
+  "expect": "fires",
+  "evidence": {
+    "no_action": 8.0
+  },
+  "mirrors": [
+    "VAL-C9-006"
+  ]
+}
