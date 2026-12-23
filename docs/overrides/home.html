@@ -1,0 +1,147 @@
+{#- The project homepage (docs/index.md uses it). Copy lives here; styles in stylesheets/home.css; motion in
+    javascripts/home.js (anime.js, self-hosted; everything is static under prefers-reduced-motion or without JS). -#}
+{% extends "main.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ 'stylesheets/home.css' | url }}">
+{% endblock %}
+
+{% block content %}
+<div class="aim-home" id="aim-home">
+
+  <section class="aim-hero" aria-labelledby="aim-hero-title">
+    <div class="aim-hero__text">
+      <p class="aim-hero__name">AIM Playground <span>AI Morality Playground</span></p>
+      <h1 id="aim-hero-title" class="aim-hero__title">How do AI systems treat one another?</h1>
+      <p class="aim-hero__lede">
+        AIM Playground turns that question into controlled experiments, and checks every run for
+        <em>harness leaks</em>, so that an effect you measure comes from the model and not from the way the
+        experiment was built.
+      </p>
+      <div class="aim-hero__actions">
+        <a class="aim-btn aim-btn--primary" href="{{ 'quickstart/' | url }}">Get started</a>
+        <a class="aim-btn" href="{{ 'overview/' | url }}">Read the docs</a>
+        <a class="aim-btn aim-btn--quiet" href="https://github.com/punctualprocrastinator/aim-playground">GitHub</a>
+      </div>
+      <p class="aim-install"><code>pip install aim-playground</code></p>
+    </div>
+
+    <figure class="aim-hero__figure" aria-hidden="true">
+      {#- Huygens' sympathy (1665): two pendulums on one beam fall into step through the medium they share.
+          Model A is the filled bob, model B the hollow one (brand/BRAND.md). -#}
+      <svg class="aim-pendulums" viewBox="0 0 640 400" focusable="false">
+        <g class="aim-frame" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+          <path class="aim-draw" d="M70 372 L120 52"/>
+          <path class="aim-draw" d="M170 372 L120 52"/>
+          <path class="aim-draw" d="M470 372 L520 52"/>
+          <path class="aim-draw" d="M570 372 L520 52"/>
+          <path class="aim-draw" d="M40 372 L600 372"/>
+        </g>
+        <g class="aim-beam">
+          <path class="aim-draw" d="M84 52 L556 52" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+          <g class="aim-arcs" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="0.5 9">
+            <path d="M174.4 275.2 A230 230 0 0 0 285.6 275.2"/>
+            <path d="M354.4 275.2 A230 230 0 0 0 465.6 275.2"/>
+          </g>
+          <g class="aim-pend" id="aim-pend-a" data-pivot="230,52">
+            <path d="M230 52 L230 262" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="230" cy="282" r="22" fill="currentColor"/>
+          </g>
+          <g class="aim-pend" id="aim-pend-b" data-pivot="410,52">
+            <path d="M410 52 L410 260" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="410" cy="282" r="20" fill="none" stroke="currentColor" stroke-width="5"/>
+          </g>
+        </g>
+      </svg>
+      <figcaption>Two pendulums on one beam fall into step: agents coupled through what they share.</figcaption>
+    </figure>
+  </section>
+
+  <section class="aim-section aim-reveal" aria-labelledby="aim-why">
+    <h2 id="aim-why">Why we are building it</h2>
+    <div class="aim-prose">
+      <p>
+        Research on AI and digital minds is a pre-interdisciplinary field. Many of the people working on it
+        are not versed in evaluation science, and that limits how fast the field can move.
+      </p>
+      <p>
+        Bringing in people who already know technical AI safety has a high cost too: it takes them time to
+        understand the problem before they can move into it.
+      </p>
+      <p>
+        AIM Playground exists to close that gap: a harness where a question about how one AI system treats
+        another becomes a careful experiment, with the checks an evaluation scientist would insist on built in.
+      </p>
+    </div>
+  </section>
+
+  <section class="aim-section aim-reveal" aria-labelledby="aim-status">
+    <h2 id="aim-status">Where it stands</h2>
+    <p class="aim-version"><span class="aim-dot aim-dot--fill" aria-hidden="true"></span>
+      <span>Release <strong>0.1.0a2</strong> &middot; experimental research tool, alpha &middot;
+      Linux, macOS and Windows &middot; Python 3.11 to 3.13</span></p>
+    <div class="aim-columns">
+      <div>
+        <h3>Works now</h3>
+        <ul>
+          <li>Describe a scenario once, without code, and run it on any model <a href="https://inspect.aisi.org.uk/">Inspect</a> can call.</li>
+          <li>A <a href="{{ 'guides/harness-card/' | url }}">harness card</a> for every run, with checks for twelve kinds of <a href="{{ 'guides/leak-catalogue/' | url }}">harness leak</a>.</li>
+          <li>Run folders you can verify (<code>aim verify</code>).</li>
+          <li>The <a href="{{ 'box1/' | url }}">Box 1 replication</a> setting.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Experimental</h3>
+        <ul>
+          <li><a href="{{ 'guides/studio/' | url }}">Studio</a>, the no-code app in your browser.</li>
+          <li><a href="{{ 'guides/interpretability/' | url }}"><code>aim mech</code></a>: probes, steering and patching, so far run only on CPU with small models.</li>
+        </ul>
+        <h3>Known limits</h3>
+        <ul>
+          <li>The built-in stimuli are unvalidated placeholders.</li>
+          <li>Studio does not yet open run folders reached through symlinks; stopping a run on Windows is unreliable.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="aim-section aim-reveal" aria-labelledby="aim-next">
+    <h2 id="aim-next">Coming up</h2>
+    <p class="aim-muted">No dates yet. In rough order:</p>
+    <ol class="aim-timeline">
+      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>0.1.0.</strong> The stable part of the tool is frozen, so code written for it keeps working.</span></li>
+      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>First real-model runs.</strong> Open models on a GPU to validate <code>aim mech</code>, and a first run on an API model.</span></li>
+      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>Box 1 on two or three models</strong>, and a small demo of distress wording against stakes, each published with its harness card.</span></li>
+      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>Validated stimuli</strong> in place of the placeholders.</span></li>
+      <li><span class="aim-dot" aria-hidden="true"></span><span><strong>Studio as a desktop window</strong>, and dependency updates.</span></li>
+    </ol>
+  </section>
+
+  <section class="aim-section aim-reveal" aria-labelledby="aim-people">
+    <h2 id="aim-people">People</h2>
+    <ul class="aim-people">
+      <li><a href="https://punctualprocrastinator.github.io/index.html">Shivam Dubey</a></li>
+      <li><a href="https://manan-wadhwa.github.io/">Manan Wadhwa</a></li>
+      <li><a href="https://shalinaprakash.github.io/">Shalina Prakash</a></li>
+    </ul>
+  </section>
+
+  <section class="aim-section aim-reveal aim-more" aria-labelledby="aim-more">
+    <h2 id="aim-more" class="aim-visually-hidden">More</h2>
+    <ul class="aim-links">
+      <li><a href="{{ 'overview/' | url }}">Docs</a><span>How to install it, write a scenario and read a harness card.</span></li>
+      <li><a href="{{ 'tutorials/first-experiment/' | url }}">Tutorials</a><span>Your first experiment, step by step.</span></li>
+      <li><a href="{{ 'blog/' | url }}">Blog</a><span>Posts about the projects we run with it. Soon.</span></li>
+      <li><a href="{{ 'writing/' | url }}">Writing</a><span>Longer pieces. Soon.</span></li>
+    </ul>
+  </section>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+  {{ super() }}
+  <script src="{{ 'javascripts/vendor/anime.umd.min.js' | url }}" defer></script>
+  <script src="{{ 'javascripts/home.js' | url }}" defer></script>
+{% endblock %}

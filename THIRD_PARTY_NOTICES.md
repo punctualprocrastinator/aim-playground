@@ -422,3 +422,9 @@ needed; they are credited here, in the module docstrings and in SPEC.md §6.4.
 <full licence text>
 ```
 -->
+
+## anime.js (docs site homepage only)
+
+- Files: `docs/javascripts/vendor/anime.umd.min.js` (unmodified), licence next to it in `LICENSE-animejs.txt`.
+- Source: the npm package `animejs` 5.1.0, © Julian Garnier, MIT licence.
+- Used only by the documentation site's homepage (`docs/javascripts/home.js`); not part of the Python package.

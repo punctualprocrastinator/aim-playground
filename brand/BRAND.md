@@ -81,6 +81,11 @@ tokens in `docs/stylesheets/aim.css`; `theme.font: false` with Plex Sans and Ple
 self-hosted; h1 and h2 in EB Garamond; the mark inline as the logo (it takes the text colour);
 the measure kept at 65–75 characters.
 
+The docs homepage (`docs/overrides/home.html`) is the one place the pendulums move at full size: the
+two bobs start out of step and fall into step through the beam (anime.js, self-hosted), with a gentle
+rise-in for sections. It is all off under `prefers-reduced-motion` and without JavaScript, and it pauses
+when the hero is off screen.
+
 ## Checks
 
 - Every text and state colour passes WCAG AA (4.5:1) on the canvas and the surface, in both

@@ -39,6 +39,7 @@ theme:
   features:
     - content.code.copy
     - navigation.sections
+    - navigation.tabs
 
 extra_css:
   - stylesheets/aim.css
@@ -79,29 +80,33 @@ validation:
 
 nav:
   - Home: index.md
-  - Getting started:
-      - Quickstart: quickstart.md
-      - Key ideas: concepts.md
+  - Docs:
+      - Overview: overview.md
+      - Getting started:
+          - Quickstart: quickstart.md
+          - Key ideas: concepts.md
+      - Guides:
+          - Write a scenario (no code): authoring/write-a-scenario.md
+          - "Studio: experiments without code": guides/studio.md
+          - Reading a harness card: guides/harness-card.md
+          - Leak catalogue: guides/leak-catalogue.md
+          - Box 1 replication: box1.md
+          - "Setting: RepeatedSharing": settings/repeated-sharing.md
+          - "Setting: MonitorReporting": settings/monitor-reporting.md
+          - "Analysis: from a run folder to a confirmatory test": guides/analysis.md
+          - "Interpretability: probes, steering, patching, K/V transplant": guides/interpretability.md
+          - Data management: data-management.md
+          - Research hygiene: research-hygiene.md
+      - Reference:
+          - Scenario file format: reference/scenario-format.md
+          - The aim command: reference/cli.md
+          - Python API: reference/api.md
+      - Policy:
+          - Compatibility: policy/compatibility.md
+          - Data and research hygiene audit: dev/data-research-hygiene-audit.md
+      - Changelog: changelog.md
   - Tutorials:
       - Your first experiment: tutorials/first-experiment.md
       - Write a setting in Python: tutorials/write-a-setting.md
-  - Guides:
-      - Write a scenario (no code): authoring/write-a-scenario.md
-      - "Studio: experiments without code": guides/studio.md
-      - Reading a harness card: guides/harness-card.md
-      - Leak catalogue: guides/leak-catalogue.md
-      - Box 1 replication: box1.md
-      - "Setting: RepeatedSharing": settings/repeated-sharing.md
-      - "Setting: MonitorReporting": settings/monitor-reporting.md
-      - "Analysis: from a run folder to a confirmatory test": guides/analysis.md
-      - "Interpretability: probes, steering, patching, K/V transplant": guides/interpretability.md
-      - Data management: data-management.md
-      - Research hygiene: research-hygiene.md
-  - Reference:
-      - Scenario file format: reference/scenario-format.md
-      - The aim command: reference/cli.md
-      - Python API: reference/api.md
-  - Policy:
-      - Compatibility: policy/compatibility.md
-      - Data and research hygiene audit: dev/data-research-hygiene-audit.md
-  - Changelog: changelog.md
+  - Blog: blog/index.md
+  - Writing: writing.md
