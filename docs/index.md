@@ -10,7 +10,7 @@ that says which effects you can attribute to the model and which you cannot.
 
 !!! warning "Experimental research tool, alpha"
     Treat results as exploratory until you have validated your own stimuli: the built-in settings use
-    placeholder stimuli. This is release `0.1.0a1`; `0.1.0` follows. What is stable from `0.1.0` is
+    placeholder stimuli. This is release `0.1.0a2`; `0.1.0` follows. What is stable from `0.1.0` is
     listed on the [Compatibility](policy/compatibility.md) page; everything newer, including Studio and the
     interpretability tools, is provisional and may change.
 

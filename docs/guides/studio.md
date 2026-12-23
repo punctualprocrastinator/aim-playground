@@ -17,7 +17,7 @@ and local models.
 ## Install and start
 
 ```bash
-pip install --pre "aim-playground[studio]"   # --pre while the release is an alpha
+pip install "aim-playground[studio]"   # not --pre: it pulls pre-release dependencies
 aim studio
 ```
 

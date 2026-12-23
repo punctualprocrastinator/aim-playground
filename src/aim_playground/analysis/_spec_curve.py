@@ -17,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from .._install import pip_install
 from ._paired import _pandas
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ def _specification_curve() -> Any:
     except ImportError as error:  # pragma: no cover - exercised only without the extra
         raise ImportError(
             "spec_curve needs specification_curve (the [analysis] extra, Python 3.12+): "
-            "pip install --pre 'aim-playground[analysis]'"
+            f"{pip_install('analysis')}"
         ) from error
     return specification_curve
 

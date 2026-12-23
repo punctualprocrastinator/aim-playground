@@ -94,6 +94,7 @@ name = "aim-playground"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
+    { name = "httpx" },
     { name = "inspect-ai" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12' or (extra == 'extra-14-aim-playground-all' and extra == 'extra-14-aim-playground-mech') or (extra == 'extra-14-aim-playground-mech' and extra == 'extra-14-aim-playground-tokens')" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12' or (extra == 'extra-14-aim-playground-all' and extra == 'extra-14-aim-playground-mech') or (extra == 'extra-14-aim-playground-mech' and extra == 'extra-14-aim-playground-tokens')" },
@@ -195,6 +196,7 @@ requires-dist = [
     { name = "control-arena", marker = "extra == 'control'", specifier = "==20.1.1" },
     { name = "cryptography", marker = "extra == 'dev'", specifier = ">=40" },
     { name = "cryptography", marker = "extra == 'receipts'", specifier = ">=40" },
+    { name = "httpx", specifier = "<1" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.100" },
     { name = "inspect-ai", specifier = ">=0.3.297,<0.4" },
     { name = "inspect-petri", marker = "python_full_version >= '3.12' and extra == 'petri'", specifier = "==3.2.0" },

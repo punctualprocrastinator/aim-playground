@@ -18,6 +18,8 @@ from itertools import combinations
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Any
 
+from .._install import pip_install
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -68,8 +70,7 @@ def _pandas() -> Any:
         import pandas
     except ImportError as error:  # pragma: no cover - exercised only without the extra
         raise ImportError(
-            "aim_playground.analysis needs the [analysis] extra: "
-            "pip install --pre 'aim-playground[analysis]'"
+            f"aim_playground.analysis needs the [analysis] extra: {pip_install('analysis')}"
         ) from error
     return pandas
 
@@ -80,7 +81,7 @@ def _statsmodels() -> Any:
     except ImportError as error:  # pragma: no cover - exercised only without the extra
         raise ImportError(
             "paired_interaction needs statsmodels (the [analysis] extra): "
-            "pip install --pre 'aim-playground[analysis]'"
+            f"{pip_install('analysis')}"
         ) from error
     return sm
 

@@ -32,6 +32,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..._checks import CheckResult, KnownLimit
+from ..._install import pip_install
 from ..._mech_card import (
     DirectionCosine,
     MechAblationRow,
@@ -96,8 +97,8 @@ def _model() -> Any:
         from . import _model
     except ImportError as error:
         raise MissingExtraError(
-            "this command runs a model and needs the [mech] extra: pip install --pre "
-            '"aim-playground[mech]", best in a virtual environment of its own (guide: '
+            f"this command runs a model and needs the [mech] extra: {pip_install('mech')}, "
+            "best in a virtual environment of its own (guide: "
             "https://punctualprocrastinator.github.io/aim-playground/guides/interpretability/). "
             f"Missing: {error}"
         ) from None

@@ -325,6 +325,38 @@ def build(session: nox.Session) -> None:
     )  # fmt: skip
 
 
+@nox.session(name="pre-install", python="3.13")
+def pre_install(session: nox.Session) -> None:
+    """``pip install --pre`` of the built wheel, unpinned, then ``aim`` must start.
+
+    `--pre` pulls the newest pre-release of every dependency; in 0.1.0a1 that was a development
+    httpx without httpcore, and Inspect's import failed (CHANGELOG, known issue). This lane
+    follows PyPI as it is today, so a red run can come from a new upstream pre-release.
+    """
+    out = Path(session.create_tmp()) / "dist"
+    shutil.rmtree(out, ignore_errors=True)
+    session.run_install("uv", "build", "--wheel", "--out-dir", str(out), str(ROOT))
+    wheel = next(str(w) for w in out.glob("*.whl"))
+    session.install("--pre", f"{wheel}[studio]")
+    session.run(
+        "python", "-c",
+        "from importlib.metadata import version as v; "
+        "print({n: v(n) for n in ('inspect-ai', 'httpx', 'pydantic', 'click', 'numpy')})",
+    )  # fmt: skip
+    session.run("aim", "--version")
+    session.run("aim-playground", "--version")
+    session.run("aim", "doctor")
+    work = Path(session.create_tmp()) / "try"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    with session.chdir(work):
+        session.run("aim", "new", "plea.yaml")
+        session.run("aim", "validate", "plea.yaml")
+        session.run("aim", "run", "plea.yaml", "--model", "aim/mock", "-M", "organism=cooperator",
+                    "--epochs", "1", "--out", str(work / "run"))  # fmt: skip
+        session.run("aim", "verify", str(work / "run"))
+
+
 @nox.session(name="release-check", python="3.13")
 def release_check(session: nox.Session) -> None:
     """Release rehearsal (SPEC §5.3, PKG-011) for one git ref: `nox -s release-check -- REF`.

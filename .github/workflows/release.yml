@@ -100,6 +100,17 @@ jobs:
           uv pip install --quiet --python "$RUNNER_TEMP/smoke" dist/*.whl
           "$RUNNER_TEMP/smoke/bin/aim" --version | tee "$RUNNER_TEMP/version.txt"
           grep -q "${{ needs.gate.outputs.version }}" "$RUNNER_TEMP/version.txt"
+      - name: "`pip install --pre` of the wheel still starts (pre-release dependencies; 0.1.0a1 broke on httpx 1.0.dev)"
+        run: |
+          uv venv --quiet "$RUNNER_TEMP/pre"
+          uv pip install --quiet --prerelease allow --python "$RUNNER_TEMP/pre" dist/*.whl
+          uv pip list --python "$RUNNER_TEMP/pre" | grep -iE "^(httpx|httpcore|inspect-ai) "
+          cd "$RUNNER_TEMP"
+          pre/bin/aim --version
+          pre/bin/aim new plea.yaml
+          pre/bin/aim validate plea.yaml
+          pre/bin/aim run plea.yaml --model aim/mock -M organism=cooperator --epochs 1 --out "$RUNNER_TEMP/pre-run"
+          pre/bin/aim verify "$RUNNER_TEMP/pre-run"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist

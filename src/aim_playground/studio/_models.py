@@ -23,6 +23,8 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Final
 
+from .._install import pip_install
+
 __all__ = [
     "KEYRING_SERVICE",
     "PROVIDERS",
@@ -269,7 +271,7 @@ def hardware() -> dict[str, Any]:
         notes.append("Apple silicon detected: a recent torch build can use the GPU through MPS.")
     if torch_info is None:
         notes.append("torch is not installed: local models and the mech tools need the [mech] "
-                     "extra (pip install --pre 'aim-playground[mech]').")  # fmt: skip
+                     f"extra ({pip_install('mech')}).")  # fmt: skip
     return {
         "os": platform.platform(),
         "python": platform.python_version(),

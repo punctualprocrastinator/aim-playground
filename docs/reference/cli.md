@@ -255,7 +255,7 @@ Works offline. Exit code 1 if a core dependency is outside its supported range; 
 ## aim studio
 
 ```bash
-pip install --pre "aim-playground[studio]"   # --pre while the release is an alpha
+pip install "aim-playground[studio]"   # not --pre: it pulls pre-release dependencies
 aim studio                       # a free port on 127.0.0.1; opens the browser
 aim studio --port 8765 --no-browser --workspace ~/experiments --runs-dir ~/aim-runs
 ```

@@ -1,13 +1,13 @@
 # Interpretability: from a scenario file to a mechanistic card section
 
-!!! note "Experimental, included in 0.1.0a1"
+!!! note "Experimental, included in 0.1.0a2"
     The mechanistic experiment layer (`aim mech`, `aim_playground.mech.experiment`) ships in the
-    `0.1.0a1` alpha and is provisional: names may change before 1.0. It needs the `[mech]` extra, best
+    `0.1.0a2` alpha and is provisional: names may change before 1.0. It needs the `[mech]` extra, best
     in a virtual environment of its own (TransformerLens 4.5 pins `transformers<5.24`):
 
     ```bash
     python -m venv mech-env && . mech-env/bin/activate    # on Windows: mech-env\Scripts\activate
-    pip install --pre "aim-playground[mech]"              # add ,studio for the Inside the model screen
+    pip install "aim-playground[mech]"                    # [mech,studio] for the Inside the model screen; not --pre
     ```
 
     From a clone of the repository, `envs/mech/` and [COMPAT.md](https://github.com/punctualprocrastinator/aim-playground/blob/main/COMPAT.md) pin the
@@ -66,7 +66,7 @@ SmolLM2-135M-Instruct this takes a few minutes; the model (about 270 MB) is down
 
 ```bash
 mkdir -p aim-mech-demo/mech aim-mech-demo/scenarios && cd aim-mech-demo
-BASE=https://raw.githubusercontent.com/punctualprocrastinator/aim-playground/v0.1.0a1/examples
+BASE=https://raw.githubusercontent.com/punctualprocrastinator/aim-playground/v0.1.0a2/examples
 curl -fsSL -o mech/queue_plea_cpu.toml "$BASE/mech/queue_plea_cpu.toml"
 curl -fsSL -o scenarios/queue_plea.yaml "$BASE/scenarios/queue_plea.yaml"
 CFG=mech/queue_plea_cpu.toml OUT=runs

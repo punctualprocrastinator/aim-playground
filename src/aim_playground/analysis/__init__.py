@@ -1,6 +1,6 @@
 """Analysis helpers for AIM logs (the ``[analysis]`` extra; provisional until 1.0).
 
-Install with ``pip install --pre 'aim-playground[analysis]'``. The core package never imports this
+Install with ``pip install "aim-playground[analysis]"``. The core package never imports this
 module, so pandas stays out of the core dependency set (SPEC §8.2).
 
 `noise_band` is the test-retest band the audits use (re-exported from the audit package).

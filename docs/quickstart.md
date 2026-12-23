@@ -7,12 +7,14 @@ harness card.
 
 You need Python 3.11, 3.12 or 3.13 on Linux, macOS or Windows.
 
-The current release is an alpha (`0.1.0a1`), so pip needs `--pre`:
+The current release is an alpha, `0.1.0a2`. While there is no final release, a plain `pip install` picks it, with
+stable versions of its dependencies; or name the exact version, `"aim-playground==0.1.0a2"`. Do not add `--pre`: it also installs pre-release versions of every dependency, and a
+development httpx breaks Inspect.
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate              # on Windows: .venv\Scripts\activate
-pip install --pre aim-playground
+pip install aim-playground          # or: pip install "aim-playground==0.1.0a2"
 ```
 
 To work on the code instead, install from the repository: `git clone

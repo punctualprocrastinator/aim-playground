@@ -9,7 +9,26 @@ SPEC.md §9.3. Changes to bytes sent to a model are always called out.
 
 Nothing yet.
 
+## [0.1.0a2] - 2026-12-23
+
+A fix release of the 0.1.0a1 alpha; nothing else changed.
+
+### Fixed
+
+- `pip install --pre aim-playground`, as the 0.1.0a1 docs said, broke: `--pre` applies to every dependency, so pip
+  picked a development httpx (1.0.dev6), which no longer installs httpcore, and Inspect's import failed
+  (`No module named 'httpcore'`). The core now requires `httpx<1`, a guard for Inspect, removed once Inspect
+  declares httpcore or supports httpx 1.
+- The install docs say `pip install aim-playground` (with no final release yet, pip picks the alpha, with stable
+  dependencies) or the exact version, and never `--pre`. Install hints in error messages and `aim doctor` name
+  the exact version while the release is a pre-release, and the bare name after it.
+- A CI lane installs the built wheel with `--pre` and runs `aim --version` and a quickstart with a mock run
+  (`nox -s pre-install`); the release workflow checks the same before uploading (PKG-017).
+
 ## [0.1.0a1] - 2026-12-23
+
+**Known issue:** `pip install --pre aim-playground` breaks Inspect's import (a development httpx); install
+0.1.0a2, or `"aim-playground==0.1.0a1"` without `--pre`.
 
 First public release: an **experimental research tool, alpha**. It is a pre-release of `0.1.0`, and the 0.1.0
 surface below ("Stable surface at 0.1.0") is what `0.1.0` will freeze. Everything added after the 0.1.0 freeze is

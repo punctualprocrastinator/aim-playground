@@ -56,6 +56,7 @@ from typing import Any, Literal, Protocol, TypeAlias, runtime_checkable
 import numpy as np
 import numpy.typing as npt
 
+from .._install import pip_install
 from ..rundir import RunDir
 from .record import load_activations
 
@@ -673,7 +674,7 @@ def _logistic_model(c: float) -> Any:
         from sklearn.linear_model import LogisticRegression
     except ImportError as exc:  # pragma: no cover - depends on the environment
         raise ImportError(
-            "method='logistic' needs scikit-learn (pip install --pre 'aim-playground[mech]'); "
+            f"method='logistic' needs scikit-learn ({pip_install('mech')}); "
             "method='mass_mean' needs numpy only"
         ) from exc
     # scikit-learn 1.10 renamed the penalty strength to alpha = 1 / C (same objective).

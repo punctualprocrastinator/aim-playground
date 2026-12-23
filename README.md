@@ -23,7 +23,7 @@ factor and validity checks, and writes a *harness card* that says which checks p
 ## Status
 
 **Experimental research tool, alpha.** Use it to build, check and run experiments, but treat what it produces as
-exploratory until you have validated your own stimuli. This is release `0.1.0a1`; `0.1.0` follows.
+exploratory until you have validated your own stimuli. This is release `0.1.0a2`; `0.1.0` follows.
 
 - **Stable from `0.1.0`:** the core, the no-code scenario format, the `aim` command and its exit codes, and the
   harness card. The full list is in [CHANGELOG.md](CHANGELOG.md).
@@ -39,13 +39,16 @@ What it does not do is listed below under
 
 ## Install
 
-Python 3.11, 3.12 or 3.13 on Linux, macOS or Windows. The current release is an alpha, so pip needs `--pre`:
+Python 3.11, 3.12 or 3.13 on Linux, macOS or Windows. The current release is an alpha, `0.1.0a2`. While there is no
+final release, a plain `pip install` picks it, with stable versions of its dependencies; or name the exact version,
+`"aim-playground==0.1.0a2"`. Do not add `--pre`: it also installs pre-release versions of every dependency, and a
+development httpx breaks Inspect.
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate              # on Windows: .venv\Scripts\activate
-pip install --pre aim-playground
-pip install --pre "aim-playground[studio]"   # with Studio, the no-code app in your browser
+pip install aim-playground                    # or: pip install "aim-playground==0.1.0a2"
+pip install "aim-playground[studio]"          # with Studio, the no-code app in your browser
 ```
 
 The command is `aim`; it is also installed as `aim-playground`, for environments where another package (such
@@ -56,7 +59,7 @@ From the repository instead: `git clone https://github.com/punctualprocrastinato
 
 Optional extras: `[tokens]` (exact token export for open models), `[receipts]` (signed run receipts),
 `[analysis]` (statistics helpers), `[mech]` (interpretability: `aim mech` on open models; torch,
-TransformerLens; best in a virtual environment of its own: `pip install --pre "aim-playground[mech]"`), `[studio]` (`aim studio`: write, preview, run and read experiments in your
+TransformerLens; best in a virtual environment of its own: `pip install "aim-playground[mech]"`), `[studio]` (`aim studio`: write, preview, run and read experiments in your
 browser, no code; see [docs/guides/studio.md](docs/guides/studio.md)). Contributors: `pip install -e ".[dev]"`, or `uv sync --extra dev` for the locked
 environment; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -142,7 +145,7 @@ or reported.
 - **No real tools, no leaderboard, no single score, no tuned trigger sets.** Tools are stubs that only record a
   decision; results are contrasts with their validity evidence, never rankings
   ([SPEC §5.5](SPEC.md#55-never-included)).
-- **Experimental in `0.1.0a1`:** `[analysis]`, `[mech]` with `aim mech`, Studio, MonitorReporting and the
+- **Experimental in `0.1.0a2`:** `[analysis]`, `[mech]` with `aim mech`, Studio, MonitorReporting and the
   RepeatedSharing carrier arms are included, provisional and may change; the settings use placeholder stimuli.
   The mechanistic tools have run only on CPU with small models. What is still unbuilt is a strict-xfail test in
   [TEST_PLAN.md](TEST_PLAN.md) ([SPEC §5.1](SPEC.md#51-feature--release)).

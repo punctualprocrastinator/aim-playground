@@ -16,6 +16,7 @@ from typing import Any
 from inspect_ai.log import EvalLog, EvalSample, resolve_sample_attachments
 from inspect_ai.model import ChatMessage
 
+from ._install import pip_install
 from .export import export_tokens, template_messages
 from .render import DecisionFormat, decision_format_of
 from .spec import EpisodeSpec
@@ -104,8 +105,7 @@ def _tokenizer_for(model: str) -> Any:
         from transformers import AutoTokenizer  # type: ignore[import-not-found,unused-ignore]
     except ImportError as error:  # pragma: no cover - exercised only without the extra
         raise ImportError(
-            "token_parity(tokenizer=None) needs the [tokens] extra: "
-            "pip install --pre 'aim-playground[tokens]'"
+            f"token_parity(tokenizer=None) needs the [tokens] extra: {pip_install('tokens')}"
         ) from error
     # Unpinned on purpose: the tokenizer must be the one Inspect's `hf/` provider loaded for the
     # same model name, which is unpinned too. Pass `tokenizer=` to pin a revision.

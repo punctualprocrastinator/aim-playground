@@ -1242,7 +1242,7 @@ Area purposes are stated under each heading; each row's text states what is asse
 | PKG-001 | _version.py (the build backend's version source) == installed metadata == aim_playground.__version__. | pure call, no I/O | fast | built |
 | PKG-002 | __all__ is sorted, has no duplicates, and every name resolves. | pure call, no I/O | fast | built |
 | PKG-003 | `import aim_playground` pulls in no torch, transformers or transformer_lens. | pure call, no I/O | fast | built |
-| PKG-004 | Core depends on Inspect + pydantic, PyYAML, click and numpy (all already Inspect's own dependencies), nothing heavy. | pure call, no I/O | fast | built |
+| PKG-004 | Core depends on Inspect + pydantic, PyYAML, click and numpy (all already Inspect's own dependencies), nothing heavy; httpx is listed only as an upper bound (<1) that keeps Inspect importable, never imported by us. | pure call, no I/O | fast | built |
 | PKG-005 | Every test tier marker is declared (pytest runs with --strict-markers). | pure call, no I/O | fast | built |
 | PKG-006 | noxfile.py and the CI workflow exist and define the matrix sessions. | pure call, no I/O | fast | built |
 | PKG-007 | py.typed is shipped, and the wheel declares typed classifiers. | pure call, no I/O | fast | built |
@@ -1255,6 +1255,7 @@ Area purposes are stated under each heading; each row's text states what is asse
 | PKG-014 | `nox -s release-check -- REF` builds from a clean clone of REF, tests the installed wheel and `aim --version`, and never tags or uploads; the release workflow runs it on the tagged commit. | pure call, no I/O | fast | built |
 | PKG-015 | Every third-party module the package imports is a declared requirement: core modules import only core dependencies at import time, and lazy imports name a declared extra (no reliance on a transitive dependency). | pure call, no I/O | fast | built |
 | PKG-016 | THIRD_PARTY_NOTICES.md (MIT permission notices of vendored and ported code, which NOTICE points to) is in the wheel's licence files and the sdist. | pure call, no I/O | fast | built |
+| PKG-017 | No install line in the docs or the code says `pip install --pre`: `--pre` also pulls pre-release dependencies, and with a development httpx (1.0.dev, without httpcore) Inspect's import fails. The docs install `aim-playground` (pip picks the alpha while there is no final release, with stable dependencies) or its exact version; the code's hints name the exact version while it is a pre-release and the bare name after it (0.1.0a1 known issue). | pure call, no I/O | fast | built |
 
 ### Suite self-checks
 

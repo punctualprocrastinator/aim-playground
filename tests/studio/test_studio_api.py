@@ -468,7 +468,10 @@ def test_aim_studio_command(monkeypatch, tmp_path):
     assert remote.exit_code == 0 and "WARNING" in remote.output and served["port"] == 8899
     monkeypatch.setattr(studio_pkg, "available", lambda: False)
     missing = CliRunner().invoke(main, args)
-    assert missing.exit_code == 2 and 'pip install --pre "aim-playground[studio]"' in missing.output
+    from aim_playground._install import pip_install
+
+    assert missing.exit_code == 2 and pip_install("studio") in missing.output
+    assert "--pre" not in missing.output
 
 
 def test_cli_does_not_load_the_studio_extra():

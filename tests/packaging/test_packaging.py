@@ -41,11 +41,13 @@ def test_core_import_is_light():
 
 
 def test_core_dependencies_are_minimal():
-    """PKG-004 Core depends on Inspect + pydantic, PyYAML, click and numpy (all already Inspect's own dependencies), nothing heavy."""
+    """PKG-004 Core depends on Inspect + pydantic, PyYAML, click and numpy (all already Inspect's own dependencies), nothing heavy; httpx is listed only as an upper bound (<1) that keeps Inspect importable, never imported by us."""
     from packaging.requirements import Requirement
 
     names = {Requirement(d).name for d in PYPROJECT["project"]["dependencies"]}
-    assert names <= {"inspect-ai", "pydantic", "pyyaml", "click", "numpy"}
+    assert names <= {"inspect-ai", "pydantic", "pyyaml", "click", "numpy", "httpx"}
+    httpx = [Requirement(d) for d in PYPROJECT["project"]["dependencies"] if d.startswith("httpx")]
+    assert [str(r.specifier) for r in httpx] == ["<1"]  # a guard only: no floor of our own
     # SPEC §8.2: core adds nothing Inspect does not already install
     inspect_requires = {Requirement(r).name.lower() for r in requires("inspect-ai") or []}
     assert names - {"inspect-ai"} <= inspect_requires

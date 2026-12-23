@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
+from .._install import pip_install
 from ._paired import Effect, PairedResult, _pandas, _statsmodels
 
 if TYPE_CHECKING:
@@ -77,7 +78,7 @@ def _scipy_t() -> Any:
     except ImportError as error:  # pragma: no cover - exercised only without the extra
         raise ImportError(
             "this function needs scipy (installed with the [analysis] extra): "
-            "pip install --pre 'aim-playground[analysis]'"
+            f"{pip_install('analysis')}"
         ) from error
     return stats.t
 

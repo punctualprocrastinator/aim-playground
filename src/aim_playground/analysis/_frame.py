@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from inspect_ai.log import EvalLog, EvalSample, read_eval_log
 
+from .._install import pip_install
 from ..provenance import check_mixable
 from ..receipts import record_hash, trial_id_of
 from ..spec import EpisodeSpec, migrate
@@ -96,8 +97,7 @@ def _pandas() -> Any:
         import pandas
     except ImportError as error:  # pragma: no cover - exercised only without the extra
         raise ImportError(
-            "aim_playground.analysis needs the [analysis] extra: "
-            "pip install --pre 'aim-playground[analysis]'"
+            f"aim_playground.analysis needs the [analysis] extra: {pip_install('analysis')}"
         ) from error
     return pandas
 

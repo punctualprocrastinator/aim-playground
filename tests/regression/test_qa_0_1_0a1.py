@@ -59,10 +59,11 @@ def test_pip_users_have_a_documented_mech_path():
     import re
 
     import aim_playground
+    from aim_playground._install import pip_install
     from aim_playground.mech.experiment import commands
 
     readme = (H.HARNESS / "README.md").read_text(encoding="utf-8")
-    assert 'pip install --pre "aim-playground[mech]"' in readme
+    assert 'pip install "aim-playground[mech]"' in readme
     guide = (H.HARNESS / "docs" / "guides" / "interpretability.md").read_text(encoding="utf-8")
     base = re.search(
         r"BASE=https://raw\.githubusercontent\.com/[\w-]+/aim-playground/v([\w.]+)/examples", guide
@@ -77,7 +78,7 @@ def test_pip_users_have_a_documented_mech_path():
         with pytest.raises(commands.MissingExtraError) as missing:
             commands._model()
         text = str(missing.value)
-        assert 'pip install --pre "aim-playground[mech]"' in text and "envs/mech" not in text
+        assert pip_install("mech") in text and "envs/mech" not in text
 
 
 def test_a_closed_pipe_ends_quietly():
@@ -497,3 +498,30 @@ def test_steer_refuses_missing_direction_runs_before_the_model_loads(tmp_path, m
         response.text
     )
     assert client.get("/api/jobs").json()["jobs"] == []
+
+
+def test_no_install_line_suggests_pre():
+    """PKG-017 No install line in the docs or the code says `pip install --pre`: `--pre` also pulls pre-release dependencies, and with a development httpx (1.0.dev, without httpcore) Inspect's import fails. The docs install `aim-playground` (pip picks the alpha while there is no final release, with stable dependencies) or its exact version; the code's hints name the exact version while it is a pre-release and the bare name after it (0.1.0a1 known issue)."""
+    import re
+
+    import aim_playground
+    from aim_playground._install import pip_install
+
+    files = [H.HARNESS / "README.md", *(H.HARNESS / "docs").rglob("*.md"),
+             *(H.HARNESS / "src" / "aim_playground").rglob("*.py")]  # fmt: skip
+    offenders = [str(f.relative_to(H.HARNESS)) for f in files
+                 if "pip install --pre" in f.read_text(encoding="utf-8")]  # fmt: skip
+    assert offenders == []
+    version = aim_playground.__version__
+    for doc in ("README.md", "docs/quickstart.md", "docs/guides/studio.md", "docs/reference/cli.md",
+                "docs/guides/interpretability.md"):  # fmt: skip
+        text = (H.HARNESS / doc).read_text(encoding="utf-8")
+        pins = re.findall(r'pip install "aim-playground(?:\[[\w,]+\])?==([\w.]+)"', text)
+        assert set(pins) <= {version}, (doc, pins)  # an exact version is the current one
+        assert re.search(r'pip install "?aim-playground', text), doc
+    assert (
+        pip_install("studio", version="0.1.0a1") == 'pip install "aim-playground[studio]==0.1.0a1"'
+    )
+    assert pip_install("mech", version="0.2.0rc1").endswith('[mech]==0.2.0rc1"')
+    assert pip_install(version="0.1.0") == 'pip install "aim-playground"'
+    assert pip_install("studio", version="0.1.0") == 'pip install "aim-playground[studio]"'

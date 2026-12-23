@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 import click
 import yaml
 
+from ._install import pip_install
 from ._version import __version__
 from .provenance import redact_text
 from .scenario import (
@@ -572,7 +573,7 @@ def _token_report(spec: EpisodeSpec, name: str, decision_format: str) -> None:
     except ImportError:
         raise _Exit(
             EXIT_USAGE,
-            "--tokens needs the [tokens] extra: pip install --pre 'aim-playground[tokens]'",
+            f"--tokens needs the [tokens] extra: {pip_install('tokens')}",
         ) from None
     try:
         tok = transformers.AutoTokenizer.from_pretrained(name)
@@ -1524,7 +1525,7 @@ def doctor(as_json: bool) -> None:
             )
         _say("\nExtras:")
         for extra, state in sorted(extras.items()):
-            fix = f"  (pip install --pre 'aim-playground[{extra}]')" if state != "installed" else ""
+            fix = f"  ({pip_install(extra)})" if state != "installed" else ""
             _say(f"  {extra:<12} {state}{fix}")
         _say(f"\nHooks loaded: {', '.join(hooks) or 'none'}")
         _say(f"Plugins: {', '.join(plugins) or 'none'}")

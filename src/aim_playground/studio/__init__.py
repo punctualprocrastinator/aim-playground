@@ -9,13 +9,15 @@ The studio uses the same public functions as the ``aim`` command and starts the 
 itself for runs, so a run started here is identical to one started in a terminal.
 
 Importing this package needs no extra; `serve` and `create_app` need ``[studio]``
-(``pip install --pre "aim-playground[studio]"``). Provisional (P) until 1.0.
+(``pip install "aim-playground[studio]"``). Provisional (P) until 1.0.
 """
 
 from __future__ import annotations
 
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any, Final
+
+from .._install import pip_install
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
@@ -24,9 +26,7 @@ if TYPE_CHECKING:
 
 __all__ = ["MISSING_EXTRA", "available", "create_app", "serve"]
 
-MISSING_EXTRA: Final = (
-    'aim studio needs the [studio] extra: pip install --pre "aim-playground[studio]"'
-)
+MISSING_EXTRA: Final = f"aim studio needs the [studio] extra: {pip_install('studio')}"
 
 _NEEDS: Final = ("starlette", "uvicorn", "keyring", "psutil")
 

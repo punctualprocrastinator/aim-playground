@@ -87,6 +87,8 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from ._install import pip_install
+
 if TYPE_CHECKING:
     from inspect_ai.log import EvalLog, EvalSample
 
@@ -604,8 +606,7 @@ def signing_available() -> bool:
 def _require_signing() -> None:
     if not signing_available():
         raise ImportError(
-            "signing receipts needs the 'cryptography' package: "
-            "pip install --pre 'aim-playground[receipts]'"
+            f"signing receipts needs the 'cryptography' package: {pip_install('receipts')}"
         )
 
 

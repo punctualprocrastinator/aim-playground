@@ -16,7 +16,7 @@ abstract: >-
   measured effect comes from the model or from the harness, and are reported on a versioned harness card.
 authors:
   - name: "AIM Playground contributors"
-version: "0.1.0a1"
+version: "0.1.0a2"
 date-released: "2026-12-23"
 license: MIT
 repository-code: "https://github.com/punctualprocrastinator/aim-playground"

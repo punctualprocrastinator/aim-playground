@@ -43,6 +43,7 @@ from typing import Any, Final, cast
 
 import numpy as np
 
+from .._install import pip_install
 from ..rundir import RunDir
 
 __all__ = [
@@ -147,7 +148,7 @@ def status(device: str | None = None) -> dict[str, Any]:
         reasons.append(
             "The mechanistic tools need the [mech] extra, which is not installed here (missing: "
             f"{', '.join(missing)}). It lives in its own environment: "
-            "pip install --pre 'aim-playground[mech,studio]' in a fresh virtual environment, then "
+            f"{pip_install('mech,studio')} in a fresh virtual environment, then "
             "start `aim studio` from there."
         )
     if not commands:
