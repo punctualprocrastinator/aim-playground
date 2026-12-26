@@ -9,7 +9,8 @@ useDefault = true
 description = "Fake keys planted by tests and doctests (redaction fixtures)"
 regexTarget = "line"
 regexes = [
-  '''aimtest''',                                   # tests/security, tests/hygiene: sk-*-aimtest-*, hf_aimtest*
+  '''aimtest''',
+  '''aimREVIEWplanted''',                          # tests/audit_review_0_1_1: a bare planted key (AUD-REV-001/050)                                   # tests/security, tests/hygiene: sk-*-aimtest-*, hf_aimtest*
   '''Bearer abcdefghijk123''',                     # provenance.redact_text doctest
   '''SmolLM2-135M-Instruct tokenizer files''',     # tests/_gen_catalogue.py: a description, not a key
 ]

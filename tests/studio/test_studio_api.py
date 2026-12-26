@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import time
@@ -1439,7 +1440,9 @@ def test_stopping_the_server_ends_streams_and_jobs(studio, monkeypatch):
     assert job.state == "stopped"
     stubborn = SimpleNamespace(proc=subprocess.Popen(
         [sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); "
-         "print('ready', flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True),
+         "print('ready', flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True,
+        # Its own process group on Windows, as the studio starts jobs: the stop event then reaches only it.
+        creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0),
         finished=False, stop_requested=False)  # fmt: skip
     assert stubborn.proc.stdout.readline().strip() == "ready"
     jobs.jobs["stubborn"] = stubborn
