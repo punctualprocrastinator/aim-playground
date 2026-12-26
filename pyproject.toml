@@ -126,9 +126,9 @@ aim = "aim_playground.cli:main"
 aim-playground = "aim_playground.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/punctualprocrastinator/aim-playground"
-Documentation = "https://github.com/punctualprocrastinator/aim-playground#readme"
-Changelog = "https://github.com/punctualprocrastinator/aim-playground/blob/main/CHANGELOG.md"
+Homepage = "https://punctualprocrastinator.github.io/aim-playground/"
+Documentation = "https://punctualprocrastinator.github.io/aim-playground/"
+Changelog = "https://punctualprocrastinator.github.io/aim-playground/changelog/"
 Issues = "https://github.com/punctualprocrastinator/aim-playground/issues"
 Source = "https://github.com/punctualprocrastinator/aim-playground"
 
