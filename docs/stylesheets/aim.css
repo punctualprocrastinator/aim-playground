@@ -166,3 +166,14 @@ html.aim-wm-play .md-header__button.md-logo { animation: aim-wm-swing 1.2s ease-
   .md-header__inner:has(.md-logo) .aim-wm__grow { max-width: 0 !important; }
   .md-header__inner:has(.md-logo) .aim-wm__grow > span { opacity: 0 !important; }
 }
+
+/* the one button on the site (Start here: open the demo). A ruled box in the action colour, no fill at rest. */
+.md-typeset a.aim-button {
+  display: inline-block; padding: .55em 1.1em; border: 1px solid var(--action); border-radius: 2px;
+  background: var(--action); color: var(--on-action); font-weight: 700; text-decoration: none;
+}
+.md-typeset a.aim-button:hover { background: var(--surface); color: var(--action); }
+
+/* glossary: terms in bold, one line each */
+.md-typeset dl dt { margin-top: .9em; }
+.md-typeset dl dd { margin-top: .15em; max-width: 68ch; }

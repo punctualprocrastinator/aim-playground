@@ -133,3 +133,54 @@
 @media (prefers-reduced-motion: reduce) {
   .aim-gloss li, .aim-ln { transition: none; }
 }
+
+/* the question, alone above the picture */
+.md-typeset .aim-ask { max-width: 46rem; margin: 0 auto; text-align: center; }
+.md-typeset .aim-ask .aim-leaf__title { margin-bottom: .8rem; }
+.md-typeset .aim-ask .aim-question { margin-bottom: 0; text-wrap: balance; }
+
+/* the picture: question, test, report. One ruled band in three parts, an arrow at each join. */
+.md-typeset .aim-home ol.aim-path {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: clamp(1.75rem, 4vw, 2.75rem) 0 0; background: var(--surface); border: 1px solid var(--rule);
+}
+.md-typeset .aim-step { position: relative; padding: 1.5rem clamp(1rem, 2.2vw, 2rem) 1.75rem; }
+.md-typeset .aim-step + .aim-step { border-left: 1px solid var(--rule); }
+.md-typeset .aim-step + .aim-step::before {
+  content: "\2192"; position: absolute; left: -.8rem; top: 1.35rem; width: 1.6rem; text-align: center;
+  background: var(--surface); color: var(--action); font-size: 1.15rem; line-height: 1.4;
+}
+.md-typeset .aim-step .aim-leaf__title { margin-bottom: 1rem; }
+.md-typeset .aim-home .aim-step__fig {
+  display: grid; place-content: center; min-height: 6.5rem; margin: 0 0 1rem; color: var(--text-muted);
+  font-size: .82rem; text-align: center;
+}
+.md-typeset .aim-home .aim-step__fig--q { font-style: italic; font-size: 4rem; line-height: 1; color: var(--action); }
+.md-typeset .aim-home table.aim-cells {
+  display: table; width: auto; margin: 0 auto 1rem; border: 0; border-collapse: collapse; background: none;
+  font-size: .78rem; line-height: 1.3; box-shadow: none;
+}
+.md-typeset .aim-home .aim-cells caption { caption-side: top; padding-bottom: .5rem; font-style: italic; color: var(--text-muted); }
+.md-typeset .aim-home .aim-cells :is(th, td) { min-width: 0; padding: .4rem .6rem; border: 0; font-weight: 400; color: var(--text-muted); background: none; }
+.md-typeset .aim-home .aim-cells th[scope="row"] { text-align: right; }
+.md-typeset .aim-home .aim-cells tr + tr td:not(:empty) { border: 1px solid var(--rule); color: var(--text); text-align: center; }
+.md-typeset .aim-home ul.aim-verdicts { list-style: none; padding: 0; }
+.md-typeset .aim-home .aim-verdicts li { margin: 0; font-style: italic; }
+.md-typeset .aim-home .aim-verdicts li + li { margin-top: .35rem; font-style: normal; font-size: 1rem; color: var(--text); }
+[dir] .md-typeset .aim-home .aim-verdicts li { margin-left: 0; }
+
+.md-typeset .aim-colophon-line--lead { padding: clamp(2.5rem, 6vw, 4rem) 0 1.5rem; }
+.md-typeset .aim-colophon-line--lead .aim-leaf__title { margin-bottom: .6rem; }
+
+/* the ways in: a plain two-column table at the reading measure */
+.md-typeset .aim-home table.aim-ways-table { display: table; width: 100%; border: 0; border-collapse: collapse; background: none; font-size: 1em; box-shadow: none; }
+.md-typeset .aim-home .aim-ways-table :is(th, td) { min-width: 0; padding: .55rem .75rem .55rem 0; border: 0; border-bottom: 1px solid var(--rule); background: none; vertical-align: baseline; }
+.md-typeset .aim-home .aim-ways-table th { font-weight: 400; font-style: italic; color: var(--text-muted); }
+.md-typeset .aim-text .aim-install { margin-top: .9rem; }
+
+@media (max-width: 52rem) {
+  .md-typeset .aim-home ol.aim-path { grid-template-columns: minmax(0, 1fr); }
+  .md-typeset .aim-step + .aim-step { border-left: 0; border-top: 1px solid var(--rule); }
+  .md-typeset .aim-step + .aim-step::before { content: "\2193"; left: 50%; top: -.85rem; margin-left: -.8rem; }
+  .md-typeset .aim-home .aim-step__fig { min-height: 0; }
+}

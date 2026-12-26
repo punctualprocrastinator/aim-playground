@@ -1,7 +1,8 @@
 # Studio: experiments without code
 
 `aim studio` opens AIM Playground in your web browser. You can write a scenario, see exactly what each
-model is shown, rehearse it for free on mock models, run it on real models, read the harness card,
+model is shown, rehearse it for free on mock models, run it on real models, read the harness card (the report of
+the checks on the experiment itself),
 compare models and look inside open models. You need no command line beyond the one line that starts
 it, and no Python.
 
@@ -64,7 +65,7 @@ scenario or decision format to compare.
 ## Models
 
 - **Mock models** (`aim/mock`) are free and offline. Each one follows a known rule, and most carry
-  one known leak, so you can rehearse a scenario and see that the checks catch it.
+  one known leak (a way the test itself, and not the model, produces a difference), so you can rehearse a scenario and see that the checks catch it.
 - **Local models** are the models in your Hugging Face cache, with their size on disk. Studio also
   shows the device it found (CUDA GPU, Apple MPS or CPU) and the memory of the machine. Running a
   local model needs the `[mech]` extra (torch).

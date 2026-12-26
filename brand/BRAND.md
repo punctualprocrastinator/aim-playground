@@ -83,8 +83,9 @@ grey text on coloured surfaces.
 ## The docs site
 
 The site is set like a parallel-text edition, the kind of book that prints a text on the left page and
-its translation on the right. The homepage (`docs/overrides/home.html`) is that spread: a research
-question on the left leaf, the scenario file that tests it on the right, keyed 1 to 4 with green
+its translation on the right. The homepage (`docs/overrides/home.html`) is built around that spread: a research
+question at the top, a three-step picture (question, test, report) under it, then the spread: what the test
+needs on the left leaf, the scenario file that tests it on the right, keyed 1 to 4 with green
 marginal numerals, as an edition keys its notes. Hovering, focusing or following a key lights the matching
 passage on both leaves (CSS only; the page uses no JavaScript and has no animation). The filled and hollow
 coupled pair stays a studio device for comparing two models.
@@ -99,7 +100,9 @@ Type and palette: as above (the same faces and values as the studio), in `docs/s
 
 mkdocs-material with two schemes (`default`, `slate`) and a toggle; `theme.font: false`; the mark inline
 as the logo (it takes the text colour); the measure kept at 65 to 75 characters. No buttons, cards or
-capitalised labels on the homepage: links in the text, a running head with the release and its date.
+capitalised labels on the homepage: links in the text, a running head with the
+status. The release and its date are stated once, at the foot of the page. The one button on the site is
+"Open the demo in Colab" on the Start here page.
 
 ## Checks
 

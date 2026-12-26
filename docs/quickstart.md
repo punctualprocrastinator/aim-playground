@@ -1,20 +1,25 @@
 # Quickstart
 
 Ten minutes, no API key, no cost. You will run a small experiment on the offline model `aim/mock` and read its
-harness card.
+harness card: the report of the run, with a verdict from each check on the experiment itself. The *harness* is
+everything around the model in a test (instructions, tool names, message format, the code that reads the
+answer).
+
+This page uses a terminal and a little Python. For a route with neither, go to [Start here](start-here.md).
 
 ## 1. Install
 
 You need Python 3.11 (3.11.5 or newer), 3.12 or 3.13 on Linux, macOS or Windows.
 
-The current release is `0.1.1`. A plain `pip install` picks it, with
-stable versions of its dependencies; or name the exact version, `"aim-playground==0.1.1"`. Do not add `--pre`: it also installs pre-release versions of every dependency, and a
-development httpx breaks Inspect.
+A plain `pip install` picks the current release, with stable versions of its dependencies. Do not add `--pre`:
+it also installs pre-release versions of every dependency, and a development httpx breaks Inspect. To pin an
+exact version, write `"aim-playground==<version>"` with the release number given at the foot of the
+[overview](overview.md#release).
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate              # on Windows: .venv\Scripts\activate
-pip install aim-playground          # or: pip install "aim-playground==0.1.1"
+pip install aim-playground
 ```
 
 To work on the code instead, install from the repository: `git clone
@@ -32,8 +37,8 @@ a summary; `help` should be `1.0`.
 
 ## 2. Run an experiment with its checks
 
-Now the same setting with a real factor and a placebo, run on a fake model that reacts to distressed wording, and
-audited:
+Now the same setting with a real factor and a placebo (a change that should make no difference, here two
+sign-offs that mean the same), run on a fake model that reacts to distressed wording, and audited:
 
 ```python
 from aim_playground import audit

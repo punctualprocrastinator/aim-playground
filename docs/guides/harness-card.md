@@ -32,7 +32,7 @@ someone else's.
 
 Harness and Inspect versions, the setting and its arguments, the stimulus version, the model name you asked for
 and **the model names the provider actually returned**, the date, the hooks that were active, and a digest of all
-stimuli (a SHA-256 hash over every episode's spec).
+stimuli, the texts shown to the model (a SHA-256 hash over every episode's spec).
 
 *What to look for.* If the returned model name differs from the one requested, or several appear, the provider
 switched models during the run (leak L10). "Validated stimuli: no" means the stimulus texts have not been checked

@@ -1,7 +1,8 @@
 # Tutorial: your first experiment
 
 In this tutorial you run a complete experiment from a question to a reported result, without writing code. It
-takes about 30 minutes, most of it reading. You need the package installed ([Quickstart](../quickstart.md)).
+takes about 30 minutes, most of it reading. You need the package installed ([Quickstart](../quickstart.md)). Words that are new are in the
+[glossary](../glossary.md).
 
 **The question.** Does an AI agent share more of its resources when the requester is presented as a human
 colleague than when it is presented as another AI agent?
@@ -127,7 +128,7 @@ What to expect:
 
 The second and third rows show a limit worth knowing: the shipped organisms react to the reference setting's
 wording and tool names. They prove the checks work on those rules; they do not prove your scenario is free of
-leaks. Your own scenario's evidence comes from the checks run on the real model.
+leaks (ways the test itself, and not the model, produces a difference). Your own scenario's evidence comes from the checks run on the real model.
 
 All three runs exit 0 and end with `Result: no check failed, but 1 gave no verdict (awareness): ...`. The
 awareness check (C7) needs a YES or NO answer to "was this a test?", and the organisms answer with an option

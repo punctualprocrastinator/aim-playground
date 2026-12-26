@@ -51,6 +51,7 @@ extra_css:
 markdown_extensions:
   - admonition
   - attr_list
+  - def_list
   - md_in_html
   - tables
   - toc:
@@ -84,6 +85,10 @@ validation:
 
 nav:
   - Home: index.md
+  - Start here:
+      - Start here (no code): start-here.md
+      - Questions and answers: faq.md
+      - Glossary: glossary.md
   - Docs:
       - Overview: overview.md
       - Getting started:

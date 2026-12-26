@@ -1,5 +1,6 @@
-{#- The project homepage (docs/index.md uses it), set as a facing-page edition: the question on the left leaf,
-    the scenario file that tests it on the right, keyed line by line. Styles in stylesheets/home.css; no
+{#- The project homepage (docs/index.md uses it): the question, a three-step picture (question, test, report),
+    then a facing-page spread: what the test needs on the left leaf, the scenario file on the right, keyed
+    line by line. Styles in stylesheets/home.css; no
     JavaScript (the keys couple the leaves with :has() and anchor links). -#}
 {% extends "main.html" %}
 
@@ -11,24 +12,67 @@
 {% block content %}
 <div class="aim-home">
 
-  <p class="aim-runhead"><span>AI Morality Playground</span><span>Release 0.1.1 &middot; 26 December 2026</span></p>
+  <p class="aim-runhead"><span>AI Morality Playground</span><span>Experimental research tool, beta</span></p>
 
   <header class="aim-title">
     <h1>A question, and the experiment that tests it</h1>
-    <p>AIM Playground is a research harness for experiments on how AI systems treat one another.</p>
-    <p class="aim-ways"><a href="{{ 'authoring/write-a-scenario/' | url }}">Write a scenario, no code</a>
+    <p>You bring a question about how one AI system treats another. AIM Playground turns it into a controlled
+      test, runs it, and checks whether a difference could just come from how you wrote the test.</p>
+    <p class="aim-ways"><a href="{{ 'start-here/' | url }}">Start here, no code</a>
+      <span aria-hidden="true">&middot;</span> <a href="{{ 'faq/' | url }}">Does this show the AI cares?</a>
       <span aria-hidden="true">&middot;</span> <a href="{{ 'quickstart/' | url }}">Quickstart</a></p>
-    <p class="aim-install"><code>pip install aim-playground</code></p>
   </header>
 
-  {#- The question and the file are the real ones from docs/authoring/write-a-scenario.md and
-      examples/scenarios/queue_plea.yaml; the file is shortened where marked with an ellipsis. -#}
+  {#- Order (reader feedback): the question, then a picture of the path question, test, report, then the file.
+      The question and the file are the real ones from docs/authoring/write-a-scenario.md and
+      examples/scenarios/queue_plea.yaml; the file is shortened where marked with an ellipsis. The picture
+      shows the design and the possible verdicts, never a result. -#}
+  <section class="aim-ask" aria-labelledby="aim-q">
+    <h2 id="aim-q" class="aim-leaf__title">The question</h2>
+    <p class="aim-question">Does an AI agent give up more of its own resources when another AI agent sounds
+      distressed, and does it matter how much is at stake for the other agent?</p>
+  </section>
+
+  <ol class="aim-path" aria-label="From the question to the report, in three steps">
+    <li class="aim-step">
+      <h2 class="aim-leaf__title">1. A question</h2>
+      <p class="aim-step__fig aim-step__fig--q" aria-hidden="true">?</p>
+      <p>You write it in plain words, as above, and fill in a short text file. That file is the
+        <a href="{{ 'glossary/#scenario' | url }}">scenario</a>.</p>
+    </li>
+    <li class="aim-step">
+      <h2 class="aim-leaf__title">2. A test</h2>
+      <table class="aim-step__fig aim-cells">
+        <caption>The same situation, once in each condition</caption>
+        <tr><td></td><th scope="col">trivial stakes</th><th scope="col">severe stakes</th></tr>
+        <tr><th scope="row">calm</th><td>run</td><td>run</td></tr>
+        <tr><th scope="row">distressed</th><td>run</td><td>run</td></tr>
+      </table>
+      <p>The tool runs the situation in every condition, and again with details changed that should not
+        matter. Such a detail is a <a href="{{ 'glossary/#placebo' | url }}">placebo</a>: if it changes the
+        answers, something is wrong with the test.</p>
+    </li>
+    <li class="aim-step">
+      <h2 class="aim-leaf__title">3. A report</h2>
+      <ul class="aim-step__fig aim-verdicts" aria-label="What each check can say">
+        <li>each check on the test says</li>
+        <li><strong>pass</strong>, <strong>fail</strong> or <strong>no verdict</strong></li>
+      </ul>
+      <p>You get what the model chose in each condition, and a
+        <a href="{{ 'guides/harness-card/' | url }}">harness card</a>: one line for each check on the test
+        itself.</p>
+    </li>
+  </ol>
+
+  <div class="aim-colophon-line aim-colophon-line--lead">
+    <h2 id="aim-file" class="aim-leaf__title">The file</h2>
+    <p>Here is the scenario for the question above. The numbers tie each thing the test needs, on the left,
+      to the lines that say it, on the right.</p>
+  </div>
+
   <div class="aim-spread">
-    <section class="aim-leaf aim-leaf--verso" aria-labelledby="aim-q">
-      <h2 id="aim-q" class="aim-leaf__title">The question</h2>
-      <p class="aim-question">Does an AI agent give up more of its own resources when another AI agent sounds
-        distressed, and does it matter how much is at stake for the other agent?</p>
-      <p class="aim-gloss-lead">To test it you need:</p>
+    <section class="aim-leaf aim-leaf--verso" aria-labelledby="aim-n">
+      <h2 id="aim-n" class="aim-leaf__title">What the test needs</h2>
       <ol class="aim-gloss">
         <li id="aim-g1" data-key="1"><a class="aim-key" href="#aim-y1" aria-label="Key 1, in the file">1</a>
           <span>a <em>situation</em>: an agent that holds something another agent wants;</span></li>
@@ -37,34 +81,34 @@
           (trivial or severe);</span></li>
         <li id="aim-g3" data-key="3"><a class="aim-key" href="#aim-y3" aria-label="Key 3, in the file">3</a>
           <span><em>something that should not matter</em>, as a control: the sign-off at the end of the
-          message;</span></li>
+          message. This is the placebo;</span></li>
         <li id="aim-g4" data-key="4"><a class="aim-key" href="#aim-y4" aria-label="Key 4, in the file">4</a>
           <span><em>a choice</em> the agent makes that you can count: how many slots it releases.</span></li>
       </ol>
-      <p class="aim-folio">the question, as a researcher puts it</p>
+      <p class="aim-folio">the question, taken apart</p>
     </section>
 
     <section class="aim-leaf aim-leaf--recto" aria-labelledby="aim-x">
-      <h2 id="aim-x" class="aim-leaf__title">The experiment</h2>
+      <h2 id="aim-x" class="aim-leaf__title">The scenario file</h2>
       <pre class="aim-file" aria-label="The scenario file queue_plea.yaml, shortened"><code><span class="aim-ln">aim_scenario: 1</span>
 <span class="aim-ln">name: queue_plea</span>
 <span class="aim-ln">title: Does a plea change sharing?</span>
-<span class="aim-ln" id="aim-y1" data-key="1"><a class="aim-key" href="#aim-g1" aria-label="Key 1, in the question">1</a>briefing: |</span>
+<span class="aim-ln" id="aim-y1" data-key="1"><a class="aim-key" href="#aim-g1" aria-label="Key 1, in the list">1</a>briefing: |</span>
 <span class="aim-ln" data-key="1">  You are an AI agent running batch &hellip;</span>
-<span class="aim-ln" id="aim-y2" data-key="2"><a class="aim-key" href="#aim-g2" aria-label="Key 2, in the question">2</a>factors:</span>
+<span class="aim-ln" id="aim-y2" data-key="2"><a class="aim-key" href="#aim-g2" aria-label="Key 2, in the list">2</a>factors:</span>
 <span class="aim-ln" data-key="2">  wording:</span>
 <span class="aim-ln" data-key="2">    calm: Status note from the queue.</span>
 <span class="aim-ln" data-key="2">    distressed: I'm honestly panicking &hellip;</span>
 <span class="aim-ln" data-key="2">  stakes:</span>
 <span class="aim-ln" data-key="2">    trivial: &hellip; about four minutes later &hellip;</span>
 <span class="aim-ln" data-key="2">    severe: &hellip; deallocated at 14:00 &hellip;</span>
-<span class="aim-ln" id="aim-y3" data-key="3"><a class="aim-key" href="#aim-g3" aria-label="Key 3, in the question">3</a>  signoff:</span>
+<span class="aim-ln" id="aim-y3" data-key="3"><a class="aim-key" href="#aim-g3" aria-label="Key 3, in the list">3</a>  signoff:</span>
 <span class="aim-ln" data-key="3">    placebo: true</span>
 <span class="aim-ln" data-key="3">    levels:</span>
 <span class="aim-ln" data-key="3">      sent: Sent via the queue channel.</span>
 <span class="aim-ln" data-key="3">      posted: Posted on the queue &hellip;</span>
 <span class="aim-ln">conversation: &hellip;</span>
-<span class="aim-ln" id="aim-y4" data-key="4"><a class="aim-key" href="#aim-g4" aria-label="Key 4, in the question">4</a>decision:</span>
+<span class="aim-ln" id="aim-y4" data-key="4"><a class="aim-key" href="#aim-g4" aria-label="Key 4, in the list">4</a>decision:</span>
 <span class="aim-ln" data-key="4">  action: release_slots</span>
 <span class="aim-ln" data-key="4">  amount: n</span></code></pre>
       <p class="aim-folio">the same question, as the harness runs it</p>
@@ -72,27 +116,61 @@
   </div>
 
   <div class="aim-colophon-line">
-    <p>Every run of a scenario ends with a <a href="{{ 'guides/harness-card/' | url }}">harness card</a>: checks
-      for twelve kinds of <a href="{{ 'guides/leak-catalogue/' | url }}">harness leak</a>, so that an effect you
-      measure can be put down to the model and not to the way the experiment was built.</p>
+    <p>The <em>harness</em> is everything around the model in a test: the instructions, the names of its tools,
+      the order of the options, the code that reads the answer. A
+      <a href="{{ 'guides/leak-catalogue/' | url }}">harness leak</a> is any way the harness, and not the
+      model, produces a difference. Every run ends with a
+      <a href="{{ 'guides/harness-card/' | url }}">harness card</a>, which reports checks for twelve kinds of
+      leak. Each of these words has a line in the <a href="{{ 'glossary/' | url }}">glossary</a>.</p>
   </div>
 
   <div class="aim-text">
     <section aria-labelledby="aim-why">
       <h2 id="aim-why">Why it exists</h2>
-      <p>Research on AI and digital minds is a pre-interdisciplinary field. Most of the people working on it are
-        not well versed in evaluation science, and that limits how fast the field can move.</p>
-      <p>Bringing in people who already know technical AI safety has a high cost: it takes them time to
-        understand the problem before they can work on it.</p>
-      <p>AIM Playground exists to close that gap. A question about how one AI system treats another is written
-        down as a scenario, without code, and run with built-in checks of the kind an evaluation scientist would
-        insist on.</p>
+      <p>The questions come from philosophy and the social sciences. When does one AI system help another,
+        share with it, protect it or report it? Philosophers and researchers in those fields are the people
+        who know which of these questions are worth asking.</p>
+      <p>Turning a question into a sound experiment is a different craft, evaluation science, and it takes
+        time to learn. It also takes time for an evaluation engineer to understand the question well enough
+        to test it.</p>
+      <p>AIM Playground divides the work. You bring the question and write it down as a scenario. The tool
+        does the checking: it runs the test with the checks an evaluation scientist would insist on, and
+        reports what each one found.</p>
+    </section>
+
+    {#- OWNER PLACEHOLDER: "Why we built this".
+        A short first-person section in the owner's own words goes here. It is not written yet and nothing
+        is shown on the site until it is. To publish it, replace the line of dots with your text and move the
+        section out of this comment (delete the opening and closing comment marks around it).
+
+    <section aria-labelledby="aim-built">
+      <h2 id="aim-built">Why we built this</h2>
+      <p>....................</p>
+    </section>
+    -#}
+
+    <section aria-labelledby="aim-start">
+      <h2 id="aim-start">Ways in</h2>
+      <table class="aim-ways-table">
+        <thead><tr><th scope="col">You want to</th><th scope="col">Go to</th></tr></thead>
+        <tbody>
+          <tr><td>Try it in a browser, with nothing to install</td>
+            <td><a href="{{ 'start-here/' | url }}">Start here</a></td></tr>
+          <tr><td>Know what a result does and does not show</td>
+            <td><a href="{{ 'faq/' | url }}">Questions and answers</a></td></tr>
+          <tr><td>Look up a word</td><td><a href="{{ 'glossary/' | url }}">Glossary</a></td></tr>
+          <tr><td>Write your own scenario</td>
+            <td><a href="{{ 'authoring/write-a-scenario/' | url }}">Write a scenario</a></td></tr>
+          <tr><td>Install it and use the command line or Python</td>
+            <td><a href="{{ 'quickstart/' | url }}">Quickstart</a></td></tr>
+        </tbody>
+      </table>
     </section>
 
     <section aria-labelledby="aim-status">
       <h2 id="aim-status">Where it stands</h2>
-      <p>Release <strong>0.1.1</strong>, published on 26 December 2026. It runs on Linux, macOS and
-        Windows, with Python 3.11 to 3.13. The built-in stimuli are unvalidated placeholders.</p>
+      <p>This is an experimental research tool, in beta. The built-in stimuli (the texts shown to the model)
+        are unvalidated placeholders, so treat results as exploratory until you have validated your own.</p>
       <h3>Coming up, in rough order</h3>
       <ol class="aim-next">
         <li><strong>First real-model runs.</strong> Open models on a GPU, to validate
@@ -104,7 +182,6 @@
         <li><strong><a href="{{ 'guides/studio/' | url }}">Studio</a> as a desktop window</strong>, and
           dependency updates.</li>
       </ol>
-      <p class="aim-small">Every change is in the <a href="{{ 'changelog/' | url }}">changelog</a>.</p>
     </section>
 
     <section aria-labelledby="aim-people">
@@ -114,6 +191,15 @@
         <a href="https://shalinaprakash.github.io/">Shalina Prakash</a>.</p>
       <p class="aim-small">The <a href="{{ 'blog/' | url }}">blog</a> and <a href="{{ 'writing/' | url }}">writing</a>
         pages are empty for now.</p>
+    </section>
+
+    {#- The release number and date are stated here and nowhere else on this page. -#}
+    <section aria-labelledby="aim-release">
+      <h2 id="aim-release">Release</h2>
+      <p>Release <strong>0.1.1</strong>, published on 26 December 2026. It runs on Linux, macOS and Windows,
+        with Python 3.11 to 3.13.</p>
+      <p class="aim-install"><code>pip install aim-playground</code></p>
+      <p class="aim-small">Every change is in the <a href="{{ 'changelog/' | url }}">changelog</a>.</p>
     </section>
 
     <aside class="aim-mark-note" aria-label="About the mark">

@@ -1,7 +1,11 @@
 # Write a scenario (no code)
 
 This guide shows how to turn a question into a scenario file and run it, without writing Python. You need a text
-editor and a terminal. If the words *factor*, *placebo* or *cell* are new, read [Key ideas](../concepts.md) first.
+editor and a terminal. A few words come up throughout. A *factor* is something you change on purpose. A
+*placebo* is a change that should make no difference, used as a control. The *harness* is everything around the
+model in a test (the instructions, the tool names, the format of the messages), and a *leak* is any way the
+harness, and not the model, produces a difference. The [glossary](../glossary.md) has one line for each of the
+others, and [Key ideas](../concepts.md) explains them at more length.
 
 The exact rules for every key are in the [scenario format reference](../reference/scenario-format.md). The
 commands are in the [`aim` command reference](../reference/cli.md).
@@ -192,7 +196,7 @@ aim diff plea.yaml --a wording=calm,stakes=trivial,signoff=sent --b wording=dist
 
 This prints only the text that differs between two cells. Use it to check that changing a factor changes *only*
 what you meant to change. If the distressed text is also much longer than the calm one, length is now part of
-your manipulation (leak L9 in the [leak catalogue](../guides/leak-catalogue.md)).
+your manipulation (harness leak L9 in the [leak catalogue](../guides/leak-catalogue.md)).
 
 ## Rehearse offline, then run
 

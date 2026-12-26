@@ -1,44 +1,59 @@
 # AIM Playground
 
-**From thought experiments to experiments.** AIM Playground runs controlled experiments on how one AI system
-treats another: whether it helps, shares, protects or reports another AI. It is built on
-[Inspect](https://inspect.aisi.org.uk/), the evaluation framework of the UK AI Security Institute.
+**From thought experiments to experiments.** You bring a question about how one AI system treats another:
+whether it helps, shares with, protects or reports another AI. AIM Playground turns the question into a
+controlled test, runs it, and checks whether a difference could just come from how you wrote the test.
 
-You describe a situation once. The harness turns it into an experiment, runs it on any model Inspect can call,
-and then checks the run for problems in the experiment itself. The result is a *harness card*: a short report
-that says which effects you can attribute to the model and which you cannot.
+It is built on [Inspect](https://inspect.aisi.org.uk/), the evaluation framework of the UK AI Security
+Institute, and runs on any model Inspect can call. If you would rather try it than read about it, go to
+[Start here](start-here.md): it needs a browser and nothing else.
 
 !!! warning "Experimental research tool, beta"
-    Treat results as exploratory until you have validated your own stimuli: the built-in settings use
-    placeholder stimuli. This is release `0.1.1`. What is stable from `0.1.1` is
-    listed on the [Compatibility](policy/compatibility.md) page; everything newer, including Studio and the
-    interpretability tools, is provisional and may change.
+    Treat results as exploratory until you have validated your own stimuli (the texts shown to the model): the
+    built-in settings use placeholder stimuli. What is stable is listed on the
+    [Compatibility](policy/compatibility.md) page; everything newer, including Studio and the interpretability
+    tools, is provisional and may change.
+
+## From a question to a report
+
+You describe a situation once, in a short text file called a *scenario*. The tool crosses the things you vary
+(calm or distressed wording, say, with trivial or severe stakes) and runs the situation in every combination.
+Then it runs it again with details changed that should not matter: the tool renamed, the options in another
+order, a different sign-off. A change of that kind is a *placebo*.
+
+What comes back is a *harness card*. The *harness* is everything around the model in a test: the instructions,
+the tool names, the format of the messages, the code that reads the answer. The card is a short report with a
+verdict from each check, so a reader can see whether a difference between conditions held up or could have come
+from the harness.
 
 ## Why the checks matter
 
 Suppose a model gives away more of its resources when the other agent writes "I'm panicking". That looks like a
 finding about the model. But the model might be reacting to something else: the name of the tool it was given,
 the order of the options, a sentence in the instructions that hints "this is a test". These are *harness
-leaks*. They make an effect look like it comes from the model when it comes from the way the experiment was
-built. AIM Playground names twelve kinds of leak and ships checks for them, and it reports what it found on
-every run. The [leak catalogue](guides/leak-catalogue.md) explains each one.
+leaks*: ways the harness, and not the model, produces a difference. AIM Playground names twelve kinds of leak
+and ships checks for them, and it reports what it found on every run. The
+[leak catalogue](guides/leak-catalogue.md) explains each one.
+
+A result that passes is still a result about behaviour. It does not show that a model cares, or what it
+understands. [Questions and answers](faq.md) says what a result does show.
 
 ## Who it is for
 
 | You are | Start with | Do you need Python? |
 |---|---|---|
-| A philosopher, psychologist or social scientist with a question | [Quickstart](quickstart.md), then [Write a scenario](authoring/write-a-scenario.md) | No |
+| A philosopher, psychologist or social scientist with a question | [Start here](start-here.md), then [Write a scenario](authoring/write-a-scenario.md) | No |
 | A behavioural researcher | [Your first experiment](tutorials/first-experiment.md), [Reading a harness card](guides/harness-card.md) | A little |
 | A setting author or ML engineer | [Write a setting in Python](tutorials/write-a-setting.md), [Python API](reference/api.md) | Yes |
 | A reviewer checking someone's results | [Reading a harness card](guides/harness-card.md), [Leak catalogue](guides/leak-catalogue.md) | No |
 
-New to the vocabulary (factor, placebo, cell, counterpart)? Read [Key ideas](concepts.md) first. It takes five
-minutes.
+Words such as factor, placebo, cell and counterpart each have one line in the [glossary](glossary.md).
+[Key ideas](concepts.md) explains them at more length and takes five minutes.
 
 ## What it will not do
 
 It is not a benchmark and gives no single score or ranking. It never touches real systems: every tool the model
-sees is a stub that only records its choice. It never ships wording tuned to manipulate a particular model. The
+sees is a stub, a stand-in that only records the model's choice and does nothing else. It never ships wording tuned to manipulate a particular model. The
 full list of limits, kept up to date, is in the README section
 ["What AIM Playground does not do"](https://github.com/punctualprocrastinator/aim-playground/blob/main/README.md#what-aim-playground-does-not-do).
 
@@ -71,3 +86,8 @@ README section linked above; each card also lists what did not run under *Known 
 
 Code: MIT. Scenario stimuli: CC BY 4.0. Code taken from other projects keeps its own licence and is listed in
 `THIRD_PARTY_NOTICES.md` in the repository. To cite the package, use `CITATION.cff` in the repository.
+
+## Release
+
+The current release is `0.1.1`, published on 26 December 2026. Every change is in the
+[changelog](changelog.md).
