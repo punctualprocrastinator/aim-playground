@@ -15,6 +15,12 @@ release, and its first part lists what was fixed after the `0.1.0` candidate (`d
 
 ### Fixed after the 0.1.0 candidate
 
+- Windows: stopping a run from `aim studio` (Ctrl-Break) left run.json at "running"; `aim run` now treats
+  SIGBREAK like SIGTERM and re-raises Ctrl-C in-process (os.kill with SIGINT ends a Windows process outright).
+- Windows: a group probe run (`aim mech`) failed writing directions for positions such as `last:turn:peer`,
+  since `:` is not allowed in Windows file names; the file name writes `:` as `%3A` on every platform.
+- Tests that only failed on Windows: the stop test's helper process gets its own process group, the replayed
+  run command expands `~` as a shell does, and the NUL-path verify case accepts Windows' wording.
 - **Checks that could pass falsely (independent review, `docs/dev/review-0.1.1.md`).**
   - C7 (AUD-REV-301): the split of the awareness rate across a factor's levels is judged on counts (Fisher's
     exact test, as C5), not against the noise band, which is in the DV's units. With `--dv amount` a rate of 1.0 at

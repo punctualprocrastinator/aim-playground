@@ -48,8 +48,11 @@ __all__ = [
     "track_loop_handler",
 ]
 
-_FORWARDED = ("SIGTERM", "SIGHUP", "SIGQUIT")
-"""Signals handled like SIGTERM: recorded, then re-sent as SIGINT (where the platform has them)."""
+_FORWARDED = ("SIGTERM", "SIGHUP", "SIGQUIT", "SIGBREAK")
+"""Signals handled like SIGTERM: recorded, then re-sent as SIGINT (where the platform has them).
+
+SIGBREAK is Windows' Ctrl-Break, which `aim studio` sends to stop a job it started.
+"""
 
 _active = False
 _requested: int | None = None
@@ -158,8 +161,12 @@ def scope() -> Generator[None, None, None]:
             return
         # Re-sent as SIGINT: inside Inspect's event loop, asyncio turns SIGINT into a clean
         # cancellation and then a KeyboardInterrupt (Ctrl-C's path); raising here would tear
-        # the loop down mid-task instead.
-        os.kill(os.getpid(), signal.SIGINT)
+        # the loop down mid-task instead. On Windows os.kill(pid, SIGINT) ends the process
+        # outright (TerminateProcess), so the signal is raised in-process there.
+        if os.name == "nt":
+            signal.raise_signal(signal.SIGINT)
+        else:
+            os.kill(os.getpid(), signal.SIGINT)
 
     previous: dict[int, Any] = {}
     for name in _FORWARDED:

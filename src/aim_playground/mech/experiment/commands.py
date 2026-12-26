@@ -103,6 +103,18 @@ class MissingExtraError(ImportError):
     """The command needs the ``[mech]`` extra (torch, TransformerLens), which is not installed."""
 
 
+def _position_file(position: str) -> str:
+    """A position name as a file name on every platform.
+
+    ``:`` (as in ``last:turn:peer``) is not allowed in Windows file names, so it is written ``%3A``.
+
+    Examples:
+        >>> _position_file("last:turn:peer")
+        'last%3Aturn%3Apeer'
+    """
+    return position.replace(":", "%3A")
+
+
 def _model() -> Any:
     try:
         from . import _model
@@ -424,7 +436,8 @@ def run_probe(
                     layer=layer, position=position,
                 )  # fmt: skip
                 direction = np.asarray(fit.direction, dtype=np.float32)
-                writer.array(f"directions/{p.name}/{layer}/{position}.npy", direction)
+                rel = f"directions/{p.name}/{layer}/{_position_file(position)}.npy"
+                writer.array(rel, direction)
                 sites[(p.name, layer, position)] = direction
                 ci = fit.ci if p.bootstrap and all(map(math.isfinite, fit.ci)) else None
                 rows.append({
@@ -490,7 +503,7 @@ def _direction(
             raise MechInputError(
                 f"direction {name!r} comes from a probe: pass the probe run with --from"
             )
-        rel = f"raw/directions/{d.probe}/{layer}/{d.position}.npy"
+        rel = f"raw/directions/{d.probe}/{layer}/{_position_file(str(d.position))}.npy"
         if not (found[0].path / rel).is_file():
             raise MechInputError(f"the probe run has no direction at {rel}")
         return found[0].array(rel).astype(np.float32), layer

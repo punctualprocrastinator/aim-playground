@@ -233,7 +233,7 @@ exact folder):
 <run>/raw/config.toml, scenario.yaml the files as given
 <run>/raw/activation_set/dataset.json, samples.jsonl, activations/<layer>/<position>.npy
 <run>/raw/exports.jsonl                                                      (record)
-<run>/raw/probes.json, directions/<probe>/<layer>/<position>.npy             (probe)
+<run>/raw/probes.json, directions/<probe>/<layer>/<position>.npy             (probe; ":" in a position is written %3A)
 <run>/raw/steering.json, ablation.json, steering/*.npy, ablation/*.npy       (steer)
 <run>/raw/patching.json, patching/<pair>.npy                                 (patch)
 <run>/raw/transplant.json                                                    (transplant)

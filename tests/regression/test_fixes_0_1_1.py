@@ -682,7 +682,7 @@ def test_a_run_whose_index_cannot_be_written_is_refused_before_it_starts(tmp_pat
         ({"trials": [1]}, "trials is not a JSON object"),
         ({"logs": ["a"]}, "logs is not a JSON object"),
         ({"provenance": "x"}, "provenance is not a JSON object"),
-        ({"logs": {"base": "raw/\x00x"}}, "could not be checked"),
+        ({"logs": {"base": "raw/\x00x"}}, "be checked"),  # "could not" or, on Windows, "cannot"
         ({"logs": {"base": "a" * 5000}}, "run.json"),
     ],
     ids=["trials-list", "logs-list", "provenance-text", "nul-in-path", "long-name"],

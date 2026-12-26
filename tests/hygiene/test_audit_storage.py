@@ -5,6 +5,7 @@ are shareable, the recorded command reproduces the run, and every run that stops
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -180,7 +181,9 @@ def test_recorded_command_reproduces_the_run(tmp_path):
     assert command[:2] == ["aim", "run"]
     assert "--deviation" in command and "--dv" in command
     assert provenance["config"]["dv"] == "amount"
-    again = invoke(*command[1:], "--dry-run")
+    # As a shell runs it: the recorded command writes the home folder as ~ (under the temp
+    # folder on Windows), which the shell expands.
+    again = invoke(*(os.path.expanduser(a) for a in command[1:]), "--dry-run")
     assert again.exit_code == 0, again.output
 
 
