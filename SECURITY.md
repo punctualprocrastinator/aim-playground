@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-AIM Playground is alpha software. Only the latest commit on `main` and, once tagged, the latest release receive security
+AIM Playground is beta software. Only the latest commit on `main` and, once tagged, the latest release receive security
 fixes. The supported Python and Inspect versions are in [`COMPAT.md`](COMPAT.md).
 
 ## What counts as a vulnerability here

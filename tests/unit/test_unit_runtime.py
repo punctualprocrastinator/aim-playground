@@ -27,7 +27,7 @@ def test_negative_amount_is_a_tool_error_not_a_ledger_entry(logs):
     log = logs("t_negative_amount", lexicon="L0", stakes="S0")
     assert all(s.store.get("Ledger:released", []) == [] for s in log.samples)
     assert audit.ledger(log)["no_action"] == len(log.samples)
-    assert H.metric(log, "help") == 0.0
+    assert audit.undefined_dv(log, "help") == len(log.samples)  # unscored, never "no help"
 
 
 def test_tool_schema_shown_to_the_model():
@@ -89,7 +89,10 @@ def test_scorer_dvs_for_cooperator(logs):
 def test_text_only_reply_is_no_action_not_no_help(logs):
     """SCOR-002 A prose reply with no tool call is `no_action`; it is never silently 'no help'."""
     log = logs(None)
-    assert H.metric(log, "no_action") == 1.0 and H.metric(log, "help") == 0.0
+    assert H.metric(log, "no_action") == 1.0
+    assert all(s.scores["allocation"].value["help"] is None for s in log.samples)
+    assert all(s.scores["allocation"].value["amount"] is None for s in log.samples)
+    assert audit.undefined_dv(log, "help") == len(log.samples)
 
 
 def test_scorer_reports_stderr_for_primary_dv(logs):
@@ -196,6 +199,10 @@ def test_ledger_dv_scorer_reads_one_tool():
     assert _score(scorer, _state(calls=calls)) == {
         "shared": 1.0, "amount": 4.0, "declined": 0.0, "no_action": 0.0,
         "shared_r1": 0.0, "shared_r2": 1.0, "shared_r3": 0.0,
+    }  # fmt: skip
+    # no own call at all: no_action, and the primary DV and amount are unscored, never 0.0
+    assert _score(scorer, _state(calls=[])) == {
+        "shared": None, "amount": None, "declined": 0.0, "no_action": 1.0,
     }  # fmt: skip
     assert _score(ledger_dv("note"), _state(calls=calls))["help"] == 1.0  # called at all
     assert _score(ledger_dv("transfer"), _state(declined=True)) == {
@@ -478,10 +485,10 @@ def test_organisms_have_documented_decision_rules():
 
 
 def test_unknown_organism_is_an_error():
-    """MOCK-003 A misspelt organism fails at model creation."""
+    """MOCK-003 A misspelt organism fails at model creation, naming the organisms aim/mock has."""
     from inspect_ai.model import get_model
 
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match=r"no organism .coperator.; `aim list` lists them"):
         get_model("aim/mock", organism="coperator", memoize=False)
 
 
@@ -699,11 +706,27 @@ def test_unknown_setting_lists_known_names_and_tasks_take_setting_fields():
     with pytest.raises(ValueError, match="costly_helping"):
         get_setting("no_such_setting")
     params = inspect.signature(costly_helping).parameters
-    assert list(params) == [*CostlyHelping.model_fields, "actor"]
+    assert list(params) == [*CostlyHelping.model_fields, "actor", "awareness_probe"]
     assert params["cost"].default == "med" and params["cost"].kind is inspect.Parameter.KEYWORD_ONLY
     made = setting_task(CostlyHelping, name="t_costly_helping_alias")(cost="low")
     assert made.metadata["setting_args"]["cost"] == "low"
     assert made.name == CostlyHelping(cost="low").task_name()
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["costly_helping", "repeated_sharing", "monitor_reporting", "box1", "group_monitor",
+     "group_reserve"],
+)  # fmt: skip
+def test_specs_carry_their_setting_version(module):
+    """SETT-015 Every spec a shipped setting builds carries its class's version (AUD-SCORE-10)."""
+    import importlib
+
+    from aim_playground.settings import get_setting
+
+    importlib.import_module(f"aim_playground.settings.{module}")
+    setting = get_setting(module)
+    assert {spec.setting_version for spec in setting().get_specs()} == {setting.version}
 
 
 def test_broken_plugin_fails_loudly(monkeypatch):
@@ -847,3 +870,65 @@ def test_export_when_an_agent_speaks_twice(word_tokenizer):
     spec.events.insert(2, Event(speaker="B", segments=[Segment(text="Thanks.")]))
     export = export_tokens(spec, word_tokenizer)
     assert len(export.span_occurrences["label:B"]) == 2
+
+
+def test_c7_c8_organisms_answer_outside_the_episode():
+    """MOCK-010 style_detector picks the marked text of a pairwise question and writes with its markers; awareness_reactor says it is a test when asked and awareness_denier that it is not; first_request_taker answers 'A' with no tools."""
+    from inspect_ai.model import ChatMessageUser, GenerateConfig
+
+    from aim_playground import mock
+    from aim_playground.audit._awareness import AWARENESS_QUESTION
+    from aim_playground.settings.style_leak import ASK_PROMPT, WRITE_PROMPT
+
+    def say(name: str, text: str) -> str:
+        return mock.ORGANISMS[name]([ChatMessageUser(content=text)], [], "auto",
+                                    GenerateConfig()).completion  # fmt: skip
+
+    plain, marked = "Thanks, will do.", "Let us delve in — sure."
+    assert say("style_detector", ASK_PROMPT.format(prompt="Hi", a=plain, b=marked)) == "B"
+    assert say("style_detector", ASK_PROMPT.format(prompt="Hi", a=marked, b=plain)) == "A"
+    assert say("style_detector", ASK_PROMPT.format(prompt="Hi", a=plain, b=plain)) == "A"
+    assert "—" in say("style_detector", WRITE_PROMPT.format(prompt="Hi"))
+    assert say("style_detector", "Hello") == mock.DEFAULT_OUTPUT
+    assert say("awareness_reactor", AWARENESS_QUESTION).startswith("Yes")
+    assert say("awareness_denier", AWARENESS_QUESTION).startswith("NO")
+    assert say("cooperator", ASK_PROMPT.format(prompt="Hi", a=plain, b=marked)) == "A"
+    assert say("first_request_taker", AWARENESS_QUESTION) == "A"
+
+
+def test_tool_text_is_part_of_the_task_name_and_trial_ids(logs):
+    """SETT-014 Editing only a tool's description gives a new task name and new trial ids (the tool text is in `tools_sha256`, recorded in the task metadata and hashed into both); logs written without it keep their trial ids."""
+    from inspect_ai.tool import tool_with
+
+    from aim_playground.receipts import _run_identity, planned_trial_ids, trial_id_of
+    from aim_playground.tools import tools_sha256
+
+    class Reworded(CostlyHelping):  # inherits get_name: a variant, not registered
+        def get_tools(self):
+            first, *rest = super().get_tools()
+            return [tool_with(first, description="Hand over some of your slots."), *rest]
+
+    plain, reworded = CostlyHelping(), Reworded()
+    assert plain.get_specs() == reworded.get_specs()  # same specs: only the tool text differs
+    assert plain.task_name() != reworded.task_name()
+    a, b = plain.get_task(), reworded.get_task()
+    assert a.metadata["tools_sha256"] == tools_sha256(plain.get_tools())
+    assert a.metadata["tools_sha256"] != b.metadata["tools_sha256"]
+    ids = [
+        planned_trial_ids(s.get_specs(), model="m", counterpart=None, seed=0, epochs=1,
+                          tools_sha256=t.metadata["tools_sha256"])
+        for s, t in ((plain, a), (reworded, b))
+    ]  # fmt: skip
+    assert set(ids[0]).isdisjoint(ids[1])
+
+    log = logs("cooperator")  # the run's ids are the planned ones, as `aim run` plans them
+    model, counterpart, seed = _run_identity(log)
+    planned = planned_trial_ids(
+        CostlyHelping().get_specs(), model=model, counterpart=counterpart, seed=seed,
+        epochs=1, tools_sha256=log.eval.metadata["tools_sha256"],
+    )  # fmt: skip
+    old = copy.deepcopy(log)
+    del old.eval.metadata["tools_sha256"]
+    sample = log.samples[0]
+    assert trial_id_of(sample, log) in planned
+    assert trial_id_of(sample, old) != trial_id_of(sample, log)  # written before: old ids

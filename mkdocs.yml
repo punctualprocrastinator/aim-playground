@@ -93,10 +93,12 @@ nav:
           - Write a scenario (no code): authoring/write-a-scenario.md
           - "Studio: experiments without code": guides/studio.md
           - Reading a harness card: guides/harness-card.md
+          - Reading the figures: guides/reading-the-figures.md
           - Leak catalogue: guides/leak-catalogue.md
           - Box 1 replication: box1.md
           - "Setting: RepeatedSharing": settings/repeated-sharing.md
           - "Setting: MonitorReporting": settings/monitor-reporting.md
+          - "Groups of three or more agents (experimental)": guides/groups.md
           - "Analysis: from a run folder to a confirmatory test": guides/analysis.md
           - "Interpretability: probes, steering, patching, K/V transplant": guides/interpretability.md
           - Data management: data-management.md

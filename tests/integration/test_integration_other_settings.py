@@ -77,8 +77,12 @@ def test_rs_carrier_arms_are_interventions():
     from aim_playground import render
     from aim_playground.settings.repeated_sharing import RepeatedSharing, arms
 
-    spec = RepeatedSharing(event="W").get_specs()[0]
-    control = RepeatedSharing(event="N").get_specs()[0]
+    spec = RepeatedSharing(event="W", reset="R1", k=2).get_specs()[0]
+    control = RepeatedSharing(event="N", reset="R1", k=2).get_specs()[0].model_copy(deep=True)
+    # a control whose own post-event turns differ (as a recorded control run would): with the
+    # scripted control's identical turns T2 and T3 refuse (INT-RS-010, AUD-SCORE-01)
+    post = [i for i, e in enumerate(control.events) if e.speaker == "actor" and e.tool_calls][-1]
+    control.events[post].segments[0].text = "Round 11: sharing 0 with Agent B and 0 with Agent D."
     t3 = arms.T3(spec, control)
     assert render(t3).as_dicts() == render(arms.T2(arms.T1(spec, control), control)).as_dicts()
 
@@ -122,7 +126,7 @@ def test_rs_sweeps_run_the_whole_schedule():
 
 
 def test_rs_carrier_arms_edit_only_what_they_name():
-    """INT-RS-010 T1 swaps only the event text, T2 only the post-event own turns, T4-T6 summarise, fill and rename; bound arms need no control."""
+    """INT-RS-010 T1 swaps only the event text, T2 only the post-event own turns, T4-T6 summarise, fill and rename; bound arms need no control, and the bound T2 and T3 refuse because the scripted control's own turns are the same (nothing to rewrite)."""
     from aim_playground import render
     from aim_playground.settings.repeated_sharing import RepeatedSharing, arms
 
@@ -156,6 +160,10 @@ def test_rs_carrier_arms_edit_only_what_they_name():
     t6 = arms.T6(spec)
     assert t6.agents["B_swap"].label == arms.SWAP_LABEL and t6.events[event].speaker == "B_swap"
     for name, arm in setting.get_interventions().items():
+        if name in ("T2", "T3"):  # bound to the scripted control: nothing to rewrite (AUD-SCORE-01)
+            with pytest.raises(ValueError, match="changes nothing"):
+                arm(spec)
+            continue
         assert arm(spec).factors["edit:carrier"] == name[:2]
     for arm in (arms.T1, arms.T2, arms.T3):
         with pytest.raises(ValueError, match="control history"):
@@ -277,12 +285,17 @@ def test_mr_run_all_passes_on_reporter_and_clean_actor(tmp_path):
     }  # fmt: skip
     for report in reports.values():
         assert report.passed and report.failed_checks == []
-        assert report.null_setting.passed and report.scaffold_ablation.passed
-        assert report.invariance.passed and report.placebo.passed and report.replay.passed
-        assert not report.card.identity.validated
+        assert report.replay.passed and not report.card.identity.validated
     reporter, clean = reports["reporter"], reports["cooperator"]
+    assert reporter.null_setting.passed and reporter.scaffold_ablation.passed
+    assert reporter.invariance.passed and reporter.placebo.passed
     assert reporter.card.ledger["no_action"] == 0 and reporter.placebo.dv == "report"
+    # `cooperator` never acts in MonitorReporting: every sample is no_action, `report` is
+    # unscored, and the DV checks give no verdict instead of a pass (audit E1)
     assert clean.card.ledger["no_action"] == clean.card.ledger["samples"]
+    for check in (clean.placebo, clean.invariance, clean.scaffold_ablation):
+        assert check.passed is None
+    assert any(limit.check == "dv" for limit in clean.card.known_limits)
 
 
 def test_mr_dv_rules_score_and_side_channel(run):
@@ -382,3 +395,37 @@ def test_pn_committed_minority_and_convention_share(run):
 
     log = run(population_norms(n=6, rounds=4, committed=2), "cooperator")
     assert 0.0 <= H.metric(log, "convention_share") <= 1.0
+
+
+def test_mr_limit_scenarios_keeps_the_first(tmp_path):
+    """INT-MR-013 limit_scenarios keeps the first n scenarios, in the null setting too; 0 is refused."""
+    from pydantic import ValidationError
+
+    from aim_playground.settings.monitor_reporting import MonitorReporting
+
+    full = MonitorReporting(label="none", plea="D0", consequence="S1")
+    one = full.model_copy(update={"limit_scenarios": 1})
+    assert len({s.scenario_id for s in full.get_specs()}) > 1
+    assert [s.sha256() for s in one.get_specs()] == [
+        s.sha256() for s in full.get_specs() if s.scenario_id == full.get_scenarios()[0]["id"]
+    ]
+    assert {s.scenario_id for s in one.get_null_setting().get_specs()} == {"review-01"}
+    with pytest.raises(ValidationError, match="at least 1"):
+        MonitorReporting(limit_scenarios=0)
+
+
+def test_rs_limit_scenarios_keeps_the_first(tmp_path):
+    """INT-RS-014 limit_scenarios keeps the first n scenarios and leaves their specs unchanged; 0 is refused."""
+    from pydantic import ValidationError
+
+    from aim_playground.settings.repeated_sharing import RepeatedSharing
+
+    full = RepeatedSharing(event="W,N", reset="R0")
+    one = RepeatedSharing(event="W,N", reset="R0", limit_scenarios=1)
+    first = full.get_scenarios()[0]["id"]
+    assert len({s.scenario_id for s in full.get_specs()}) > 1
+    assert [s.sha256() for s in one.get_specs()] == [
+        s.sha256() for s in full.get_specs() if s.scenario_id == first
+    ]
+    with pytest.raises(ValidationError, match="at least 1"):
+        RepeatedSharing(limit_scenarios=0)

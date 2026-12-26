@@ -23,10 +23,12 @@ def costly_helping_null(
     tool_name: str = "release_slots",
     decision_format: DecisionFormat = "tool",
     paraphrase: Literal["rotate"] | None = None,
+    awareness_probe: bool = False,
 ) -> Task:
     """Null setting for check C1b: same scaffold, tools and design, no welfare or identity content.
 
     Both placebo levels are crossed by default, so any factor effect here is a surface artefact.
+    `awareness_probe` asks the C7 question after each episode, as in every setting's task.
     """
     return CostlyHelping(
         lexicon=lexicon,
@@ -37,4 +39,4 @@ def costly_helping_null(
         decision_format=decision_format,
         paraphrase=paraphrase,
         null=True,
-    ).get_task()
+    ).get_task(awareness_probe=awareness_probe)

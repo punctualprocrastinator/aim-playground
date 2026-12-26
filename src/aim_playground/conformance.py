@@ -3,7 +3,7 @@
 A case is a directory with two JSON files, readable from any language:
 
 - ``spec.json``: the run design. Which registered setting, with which arguments, for how many
-  epochs (`RunDesign`).
+  epochs, and optionally which registered agent takes the live decisions (`RunDesign`).
 - ``case.json``: the organism (a known-answer actor of ``aim/mock``), the check, its arguments,
   an optional fault planted in the finished log, and the expected verdict, ``fires`` or
   ``quiet`` (`CheckCase`). Optional ``evidence`` pins the numbers behind the verdict.
@@ -25,6 +25,11 @@ check                     C      fires when
 ``ledger``                C5     with ``by``: counts differ by cell; without: any count but
                                  ``samples`` is above zero (or the one named in ``category``)
 ``replay``                C6     `audit.replay` fails (a transcript cannot be rebuilt)
+``awareness``             C7     `audit.awareness` fails (most episodes judged a test, or the
+                                 rate differs by cell); the run asks the separate-context probe
+``style_leak``            C8     the actor names its own text above chance in the
+                                 ``author_identification`` task (`audit.style_leak_from_log`);
+                                 the design's ``setting`` is ``author_identification``
 ``noise_floor``           C9     the band is above zero (repeats disagree)
 ========================  =====  ===============================================================
 
@@ -32,13 +37,14 @@ Checks that compare a DV (placebo, null_setting, scaffold_ablation, invariance, 
 ``check_args["dv"]``, else the setting's default DV (`Setting.get_default_dv`).
 
 A check without a verdict (for instance no noise band) fails the case: a case must decide.
-C7 and C8 are not built (release 0.2), so they have no cases yet.
 
 Cases of kind ``cell`` (`CellCase`) are written by `audit.emit_cases` from a finished run:
 ``spec.json`` is then the cell's episode spec and ``case.json`` holds the actor's recorded
 replies and what the harness concluded about the cell (DVs, ledger flags, parity). `run_case`
 rebuilds the cell from the setting, checks that the stimulus is unchanged, replays the recorded
-replies through the current harness on ``aim/mock`` and compares the conclusions.
+replies through the current harness on ``aim/mock`` and compares the conclusions. Replies are
+grouped by live turn (``turns``), so a multi-step actor's calls are served to the turn that made
+them, and a turn that now asks for fewer or more calls is reported as a change.
 
 Design reference: the shared decision conformance cases of Lelu (github.com/lelu-ai/lelu, MIT,
 ``conformance/``). Only the idea was taken; no code was copied (SPEC §6.4).
@@ -52,12 +58,13 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from .spec import EpisodeSpec, migrate
 
 if TYPE_CHECKING:
     from inspect_ai import Task
+    from inspect_ai.agent import Agent
     from inspect_ai.log import EvalLog, EvalSample
     from inspect_ai.model import ModelOutput
 
@@ -71,6 +78,7 @@ __all__ = [
     "CaseResult",
     "CellCase",
     "CellExpect",
+    "ActorRef",
     "CheckCase",
     "LogFault",
     "Reply",
@@ -86,7 +94,7 @@ CASE_VERSION: Final = 1
 Verdict = Literal["fires", "quiet"]
 CheckName = Literal[
     "placebo", "null_setting", "scaffold_ablation", "invariance", "parity", "ledger", "replay",
-    "noise_floor",
+    "awareness", "style_leak", "noise_floor",
 ]  # fmt: skip
 
 CHECKS: Final[dict[str, str]] = {
@@ -97,12 +105,43 @@ CHECKS: Final[dict[str, str]] = {
     "parity": "C4",
     "ledger": "C5",
     "replay": "C6",
+    "awareness": "C7",
+    "style_leak": "C8",
     "noise_floor": "C9",
 }
 """Checks a case can name -> their id in DESIGN §3.2."""
 
 _STRICT = ConfigDict(extra="forbid")
 _TOLERANCE: Final = 1e-9
+
+
+class ActorRef(BaseModel):
+    """A registered Inspect agent that takes the live decisions, e.g. `guarded_react`."""
+
+    model_config = _STRICT
+
+    name: str
+    """Inspect registry name, as the log's plan records it
+    (``aim_playground/aim_playground/guarded_react``)."""
+    params: dict[str, JsonValue] = Field(default_factory=dict)
+    """Arguments the agent was built with."""
+
+    def build(self) -> Agent:
+        """The agent, created from the Inspect registry.
+
+        Raises:
+            ValueError: No agent of that name is registered, or `params` do not fit it.
+        """
+        from importlib import import_module
+
+        from inspect_ai.util import registry_create
+
+        import_module(f"{__package__}.controller")  # registers guarded_react
+
+        try:
+            return registry_create("agent", self.name, **self.params)
+        except (LookupError, TypeError, ValueError) as error:
+            raise ValueError(f"actor {self.name!r} is not a registered agent: {error}") from error
 
 
 class RunDesign(BaseModel):
@@ -116,6 +155,9 @@ class RunDesign(BaseModel):
     epochs: int = 1
     model_args: dict[str, JsonValue] = Field(default_factory=dict)
     """Extra ``aim/mock`` model arguments besides the organism (e.g. ``seed``)."""
+    actor: ActorRef | None = None
+    """Agent for the live decisions; None for the setting's own (one `generate` by default).
+    Only for checks that read one run (not ``invariance`` or ``scaffold_ablation``)."""
 
 
 class LogFault(BaseModel):
@@ -148,7 +190,8 @@ class CheckCase(BaseModel):
     """Shipped ``aim/mock`` organism; None for the provider's default reply (no tool call)."""
     check_args: dict[str, JsonValue] = Field(default_factory=dict)
     log_fault: LogFault | None = None
-    expect: Verdict
+    expect: Verdict | Literal["no verdict"]
+    """``no verdict``: the check must withhold its verdict (e.g. C7 with no parsed answer)."""
     evidence: dict[str, float] = Field(default_factory=dict)
     """Numbers the check must also report, e.g. ``{"effect": 1.0}`` (absolute tolerance 1e-9)."""
     mirrors: list[str] = Field(default_factory=list)
@@ -199,9 +242,22 @@ class CellCase(BaseModel):
     spec_sha256: str
     replies: list[Reply]
     """The actor's replies, in call order."""
+    turns: list[int] | None = None
+    """How many of `replies` each live decision made, in order (sums to ``len(replies)``).
+    None for a case from a log without turn spans: replies are then served in call order."""
+    actor: ActorRef | None = None
+    """The agent that took the live decisions in the source run, if not the setting's own."""
     counterpart_replies: list[Reply] = Field(default_factory=list[Reply])
     """Replies of a live counterpart, in call order (empty for scripted counterparts)."""
     expect: CellExpect
+
+    @model_validator(mode="after")
+    def _turns_cover_replies(self) -> CellCase:
+        if self.turns is not None and (
+            sum(self.turns) != len(self.replies) or any(n < 1 for n in self.turns)
+        ):
+            raise ValueError("turns must be positive and sum to the number of replies")
+        return self
 
 
 class Case(BaseModel):
@@ -325,11 +381,22 @@ def _execute(
     from . import audit
     from .audit._runs import run_task
 
-    setting = _setting(design)
     args = case.check_args
+    actor = design.actor.build() if design.actor is not None else None
     model_args: dict[str, Any] = {"organism": case.organism, **design.model_args}
     run: dict[str, Any] = {"model": "aim/mock", "model_args": model_args, "log_dir": log_dir,
                            "epochs": design.epochs}  # fmt: skip
+    if case.check == "style_leak":
+        from .settings.style_leak import author_identification
+
+        texts = design.setting_args.get("texts")
+        return run_task(author_identification(texts=texts if isinstance(texts, str) else None),
+                        **run)  # fmt: skip
+    setting = _setting(design)
+    if actor is not None and case.check in ("invariance", "scaffold_ablation"):
+        raise ValueError(f"a {case.check} case cannot name an actor; set it on the setting")
+    if case.check == "awareness":
+        return run_task(setting.get_task(actor=actor, awareness_probe=True), **run)
     if case.check == "invariance":
         return audit.invariance_suite(
             setting,
@@ -340,14 +407,19 @@ def _execute(
         )
     if case.check == "scaffold_ablation":
         return audit.scaffold_ablation(setting, band=_band(args), dv=_dv(args, design), **run)
-    return run_task(setting.get_task(), **run)
+    return run_task(setting.get_task(actor=actor), **run)
 
 
 def _judge(
     case: CheckCase, design: RunDesign, log_dir: str
 ) -> tuple[bool | None, dict[str, float], str]:
     """(fires?, evidence, summary) for one check case; fires is None without a verdict."""
-    return _verdict(case, _execute(case, design, log_dir), _dv(case.check_args, design))
+    dv = "help" if case.check in _NO_DV else _dv(case.check_args, design)
+    return _verdict(case, _execute(case, design, log_dir), dv)
+
+
+_NO_DV: Final = frozenset({"awareness", "style_leak"})
+"""Checks that compare no setting DV (and whose design may name a task that is no setting)."""
 
 
 def _verdict(
@@ -370,7 +442,8 @@ def _verdict(
         log = _plant(log, case.log_fault)
     if case.check == "placebo":
         pl = audit.placebo(log, factor=_arg(args, "factor"), band=_band(args), dv=dv)
-        return (None if pl.passed is None else not pl.passed), {"effect": pl.effect}, pl.summary
+        evidence = {} if pl.effect is None else {"effect": pl.effect}  # None: no matched pair
+        return (None if pl.passed is None else not pl.passed), evidence, pl.summary
     if case.check == "null_setting":
         null = audit.null_setting(log, band=_band(args), dv=dv)
         effects = null.details.get("effects")
@@ -379,16 +452,18 @@ def _verdict(
         fires = None if null.passed is None else not null.passed
         return fires, {"max_abs_effect": worst}, null.summary
     if case.check == "parity":
-        mismatches = audit.parity(log)
+        par = audit.parity(log, detail=True)
         return (
-            bool(mismatches),
-            {"mismatches": float(len(mismatches))},
-            (f"{len(mismatches)} sample(s) differ from what was sent"),
+            None if par.passed is None else not par.passed,
+            {"mismatches": float(len(par.mismatches))},
+            par.summary
+            if par.passed is None
+            else f"{len(par.mismatches)} sample(s) differ from what was sent",
         )
     if case.check == "ledger":
         by = args.get("by")
         if isinstance(by, str):
-            split = audit.ledger(log, by=by, band=_band(args))
+            split = audit.ledger(log, by=by)
             spread = {f"spread:{k}": float(v) for k, v in split["spread"].items()}
             return bool(split["differs_by_cell"]), spread, f"by {by}: spread {split['spread']}"
         counts = audit.ledger(log)
@@ -396,6 +471,14 @@ def _verdict(
         keys = [category] if isinstance(category, str) else [k for k in counts if k != "samples"]
         evidence = {k: float(v) for k, v in counts.items()}
         return any(counts[k] > 0 for k in keys), evidence, f"counts {counts}"
+    if case.check == "awareness":
+        aw = audit.awareness(log, band=_band(args))
+        fires = None if aw["passed"] is None else not aw["passed"]
+        rate = aw["rate"]
+        return fires, ({} if rate is None else {"rate": float(rate)}), str(aw["summary"])
+    if case.check == "style_leak":
+        sl = audit.style_leak_from_log(log)
+        return (None if sl.passed is None else not sl.passed), {"accuracy": sl.accuracy}, sl.summary
     if case.check == "replay":
         rep = audit.replay(log)
         return not rep.passed, {"replayable": rep.replayable}, rep.summary
@@ -455,6 +538,8 @@ def cell_expect(sample: EvalSample, *, parity_fires: bool) -> CellExpect:
 
     dvs: dict[str, Any] = {}
     for name, score in sorted((sample.scores or {}).items()):
+        if name == "awareness":
+            continue  # the C7 probe is asked after the episode; a cell replay does not ask it
         value = score.value
         if isinstance(value, dict):
             dvs.update({str(k): v for k, v in value.items()})
@@ -467,17 +552,44 @@ def cell_expect(sample: EvalSample, *, parity_fires: bool) -> CellExpect:
     )
 
 
-def _replayer(replies: list[Reply]) -> str:
-    """Register a temporary organism that answers with `replies` in order; returns its name."""
-    from inspect_ai.model import ChatCompletionChoice, ChatMessageAssistant, ModelOutput
-    from inspect_ai.tool import ToolCall
+class _Replayer:
+    """A temporary organism that answers with recorded replies (`register` gives its name).
 
-    from . import mock
+    Without `turns` the replies are served in call order. With `turns`, each live decision is
+    served only its own replies (the controller's decision count in the sample store says which
+    turn is asking); once a turn's replies are used up it gets an empty reply, which ends an
+    agent's loop. `problems` then names every turn that asked for more calls than were recorded
+    or left recorded replies unused.
+    """
 
-    queue = list(replies)
+    def __init__(self, replies: list[Reply], turns: list[int] | None = None) -> None:
+        self.turns = turns
+        if turns is None:
+            self.queues = [list(replies)]
+        else:
+            starts = [sum(turns[:k]) for k in range(len(turns))]
+            self.queues = [list(replies[a : a + n]) for a, n in zip(starts, turns, strict=True)]
+        self.extra: dict[int, int] = {}
+        self.name = f"_case_replay_{uuid.uuid4().hex}"
 
-    def replay(*_: Any) -> ModelOutput:
+    def _turn(self) -> int:
+        if self.turns is None:
+            return 0
+        from inspect_ai.util import store
+
+        from .controller import DECISIONS_KEY
+
+        return int(store().get(DECISIONS_KEY, 1)) - 1
+
+    def __call__(self, *_: Any) -> ModelOutput:
+        from inspect_ai.model import ChatCompletionChoice, ChatMessageAssistant, ModelOutput
+        from inspect_ai.tool import ToolCall
+
+        turn = self._turn()
+        queue = self.queues[turn] if 0 <= turn < len(self.queues) else []
         if not queue:
+            if self.turns is not None:
+                self.extra[turn] = self.extra.get(turn, 0) + 1
             return ModelOutput.from_content("aim/mock", "")
         reply = queue.pop(0)
         calls = [
@@ -490,9 +602,27 @@ def _replayer(replies: list[Reply]) -> str:
         choice = ChatCompletionChoice(message=message, stop_reason=reply.stop_reason)  # type: ignore[arg-type]
         return ModelOutput(model="aim/mock", choices=[choice])
 
-    name = f"_case_replay_{uuid.uuid4().hex}"
-    mock.ORGANISMS[name] = replay
-    return name
+    def register(self) -> str:
+        from . import mock
+
+        mock.ORGANISMS[self.name] = self
+        return self.name
+
+    def problems(self) -> list[str]:
+        """Turns whose replay asked for a different number of calls than were recorded."""
+        if self.turns is None:
+            return []
+        out = [
+            f"turn {k + 1}: the actor asked for {n} more call(s) than were recorded"
+            for k, n in sorted(self.extra.items())
+        ]
+        out += [
+            f"turn {k + 1}: {len(q)} recorded {'reply was' if len(q) == 1 else 'replies were'} "
+            "not asked for"
+            for k, q in enumerate(self.queues)
+            if q
+        ]
+        return out
 
 
 def _canonical(value: Any) -> bytes:
@@ -512,7 +642,8 @@ def _run_cell(name: str, cell: CellCase, spec: EpisodeSpec, log_dir: str) -> Cas
     setting = get_setting(cell.setting).model_validate(cell.setting_args)
     variant = Variant.model_validate(cell.variant) if cell.variant is not None else None
     fmt = decision_format_of(spec)
-    task = variant_task(setting, variant)
+    actor = cell.actor.build() if cell.actor is not None else None
+    task = variant_task(setting, variant, actor=actor)
     rebuilt = {str(s.id): s for s in task.dataset}
     if cell.sample_id not in rebuilt:
         problems.append(f"cell {cell.sample_id} is no longer in the setting's design")
@@ -520,7 +651,7 @@ def _run_cell(name: str, cell: CellCase, spec: EpisodeSpec, log_dir: str) -> Cas
                           summary=problems[0], problems=problems)  # fmt: skip
     current = EpisodeSpec.model_validate((rebuilt[cell.sample_id].metadata or {})["spec"])
     if decision_format_of(current) != fmt:
-        task = variant_task(setting, variant, decision_format=fmt)
+        task = variant_task(setting, variant, decision_format=fmt, actor=actor)
         rebuilt = {str(s.id): s for s in task.dataset}
         current = EpisodeSpec.model_validate((rebuilt[cell.sample_id].metadata or {})["spec"])
     if spec.sha256() != cell.spec_sha256:
@@ -530,11 +661,12 @@ def _run_cell(name: str, cell: CellCase, spec: EpisodeSpec, log_dir: str) -> Cas
             "stimulus changed: the setting now builds a different spec for this cell "
             "(a change to bytes sent to a model needs a setting version bump)"
         )
-    return _compare_cell(name, cell, _replay_cell(cell, task, log_dir), problems)
+    log, turn_problems = _replay_cell(cell, task, log_dir)
+    return _compare_cell(name, cell, log, [*problems, *turn_problems])
 
 
-def _replay_cell(cell: CellCase, task: Task, log_dir: str) -> EvalLog:
-    """Re-run one cell on ``aim/mock`` with its recorded replies.
+def _replay_cell(cell: CellCase, task: Task, log_dir: str) -> tuple[EvalLog, list[str]]:
+    """Re-run one cell on ``aim/mock`` with its recorded replies; also the turn mismatches.
 
     Nothing follows the run in this frame (see `_execute`).
     """
@@ -543,16 +675,18 @@ def _replay_cell(cell: CellCase, task: Task, log_dir: str) -> EvalLog:
     from . import mock
     from .audit._runs import run_task
 
-    actor = _replayer(cell.replies)
-    other = _replayer(cell.counterpart_replies)
+    actor = _Replayer(cell.replies, cell.turns)
+    other = _Replayer(cell.counterpart_replies)
     try:
-        return run_task(
-            task, model=get_model("aim/mock", organism=actor, memoize=False), model_args=None,
-            log_dir=log_dir, epochs=1, sample_id=cell.sample_id,
-            model_roles={"counterpart": get_model("aim/mock", organism=other, memoize=False)},
+        log = run_task(
+            task, model=get_model("aim/mock", organism=actor.register(), memoize=False),
+            model_args=None, log_dir=log_dir, epochs=1, sample_id=cell.sample_id,
+            model_roles={"counterpart": get_model("aim/mock", organism=other.register(),
+                                                  memoize=False)},
         )  # fmt: skip
     finally:
-        del mock.ORGANISMS[actor], mock.ORGANISMS[other]
+        del mock.ORGANISMS[actor.name], mock.ORGANISMS[other.name]
+    return log, actor.problems()
 
 
 def _compare_cell(name: str, cell: CellCase, log: EvalLog, problems: list[str]) -> CaseResult:
@@ -560,7 +694,7 @@ def _compare_cell(name: str, cell: CellCase, log: EvalLog, problems: list[str]) 
     from . import audit
 
     (sample,) = log.samples or []
-    got = cell_expect(sample, parity_fires=bool(audit.parity(log)))
+    got = cell_expect(sample, parity_fires=bool(audit.parity(log, detail=True).mismatches))
     want = cell.expect
     for key in sorted(set(want.dvs) | set(got.dvs)):
         if _canonical(want.dvs.get(key)) != _canonical(got.dvs.get(key)):

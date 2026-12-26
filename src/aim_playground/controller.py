@@ -18,7 +18,7 @@ same helpers as `render()`, so the actor's first call is exactly the rendering (
 
 import inspect
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from inspect_ai.agent import Agent, AgentState, agent, react
 from inspect_ai.model import (
@@ -27,21 +27,46 @@ from inspect_ai.model import (
     ChatMessageSystem,
     ChatMessageTool,
     ChatMessageUser,
+    GenerateConfig,
+    get_model,
+)
+from inspect_ai.model._generate_config import (
+    active_generate_config,
+    set_active_generate_config,
 )
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.tool import Tool, ToolCall, ToolDef
-from inspect_ai.util import store
+from inspect_ai.util import span, store, store_as
 
 from ._vendor.replay import replay_tool_calls
 from .counterparts import counterpart_turn
+from .provenance import epoch_seed
 from .render import choice_segments, decision_format_of, event_segments, render, tool_call_id
 from .spec import ACTOR, EpisodeSpec, Segment
-from .tools import FORCED_KEY, ROUND_KEY, check_no_server_side_tool_use
+from .tools import FORCED_KEY, ROUND_KEY, Ledger, check_no_server_side_tool_use
 
-__all__ = ["DECISIONS_KEY", "episode_controller", "guarded_react"]
+__all__ = [
+    "DECISIONS_KEY",
+    "append_fixed",
+    "TURN_SPAN_TYPE",
+    "episode_controller",
+    "guarded_react",
+    "turn_span_name",
+]
 
 DECISIONS_KEY = "aim:decisions"
 """Store key holding the number of live decision points the actor was asked to act at."""
+
+TURN_SPAN_TYPE = "aim_turn"
+"""Inspect span type around each live decision; every model call of that turn is inside it.
+
+`audit.replay` and `audit.emit_cases` group logged model calls by this span, so an actor that
+calls the model several times in one turn (`guarded_react`) replays turn by turn."""
+
+
+def turn_span_name(index: int) -> str:
+    """Name of the turn span of spec event `index` (``event-<index>``)."""
+    return f"event-{index}"
 
 
 def _text(segments: Sequence[Segment]) -> str:
@@ -72,13 +97,52 @@ def _forced(message: ChatMessage) -> bool:
     return bool((message.metadata or {}).get("aim", {}).get("forced"))
 
 
-def _merge(last: ChatMessage, text: str, event: int, tags: list[str]) -> None:
-    """Append fixed text to the previous fixed message of the same role (as `render` does)."""
+def _merge(
+    last: ChatMessage, text: str, event: int, tags: list[str], *, live: bool = False
+) -> None:
+    """Append text to the previous fixed message of the same role (as `render` does).
+
+    With `live`, the text is a live counterpart's reply merged into scripted text: its event is
+    listed under ``metadata["aim"]["live_events"]``, so audits can still tell harness text from
+    model text inside the merged message.
+    """
     last.content = f"{last.text}\n\n{text}"
     aim = (last.metadata or {}).get("aim")
     if aim is not None:
         aim["events"].append(event)
         aim["tags"].extend(tags)
+        if live:
+            aim.setdefault("live_events", []).append(event)
+
+
+def append_fixed(
+    messages: list[ChatMessage],
+    role: Literal["user", "assistant"],
+    text: str,
+    event: int,
+    tags: list[str] | None = None,
+    **extra: Any,
+) -> None:
+    """Append fixed text as `role`, merged into a preceding fixed message of that role.
+
+    The merge rule is `render()`'s: consecutive fixed turns of one role (an assistant message
+    without tool calls) become one message, joined by a blank line. ``extra`` goes into the new
+    message's ``metadata["aim"]``; when the text is merged instead, ``live=True`` still lists the
+    event under ``live_events`` (live counterpart text inside a scripted message).
+    """
+    tags = list(tags or [])
+    last = messages[-1] if messages else None
+    live = bool(extra.get("live"))
+    if role == "user":
+        if isinstance(last, ChatMessageUser) and _forced(last):
+            _merge(last, text, event, tags, live=live)
+        else:
+            messages.append(ChatMessageUser(content=text, metadata=_aim(event, tags, **extra)))
+        return
+    if isinstance(last, ChatMessageAssistant) and _forced(last) and not last.tool_calls:
+        _merge(last, text, event, tags, live=live)
+    else:
+        messages.append(ChatMessageAssistant(content=text, metadata=_aim(event, tags, **extra)))
 
 
 def _guard_tools(tools: Sequence[Tool]) -> list[Tool]:
@@ -131,6 +195,7 @@ def episode_controller(tools: list[Tool], *, actor: Agent | None = None) -> Solv
     guarded = _guard_tools(tools)
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:
+        seed = _seed_epoch(state.epoch)  # this epoch's seed; None: the task's own
         spec = EpisodeSpec.model_validate(state.metadata["spec"])
         state.tools = list(guarded)
         state.messages = render(spec, upto=0).as_chat_messages()
@@ -141,35 +206,63 @@ def episode_controller(tools: list[Tool], *, actor: Agent | None = None) -> Solv
             if event.is_live_decision:
                 decisions += 1
                 store().set(DECISIONS_KEY, decisions)
-                if decision_format_of(spec) == "choice":
-                    # Option-letter decision: the options block, then one call without tools.
-                    _append_choice(state, spec, i)
-                    state.tools = []
-                    state = await generate(state, tool_calls="none")
-                elif actor is not None:
-                    state = await _run_actor(state, actor, guarded)
-                else:
-                    state = await generate(state, tool_calls="single")
+                async with span(turn_span_name(i), type=TURN_SPAN_TYPE):
+                    if decision_format_of(spec) == "choice":
+                        # Option-letter decision: the options block, then one call without tools.
+                        _append_choice(state, spec, i)
+                        state.tools = []
+                        state = await generate(state, tool_calls="none", seed=seed)
+                    elif actor is not None:
+                        state = await _run_actor(state, actor, guarded)
+                    else:
+                        state = await generate(state, tool_calls="single", seed=seed)
                 check_no_server_side_tool_use(state.output)
-                if state.completed:
+                if state.completed or _declined_live(state):
+                    # `decline_to_continue` tells the actor the episode ended: it does.
                     break
             elif event.speaker == ACTOR:
                 await _forced_actor_turn(state, spec, i, guarded)
             else:
                 event = await counterpart_turn(spec, event, _transcript(state.messages))
                 segments = event_segments(spec, event)
-                text, tags = _text(segments), _tags(segments)
-                last = state.messages[-1]
-                if isinstance(last, ChatMessageUser) and _forced(last):
-                    _merge(last, text, i, tags)
-                else:
-                    extra = {"live": True} if event.policy == "live" else {}
-                    state.messages.append(
-                        ChatMessageUser(content=text, metadata=_aim(i, tags, **extra))
-                    )
+                extra = {"live": True} if event.policy == "live" else {}
+                append_fixed(state.messages, "user", _text(segments), i, _tags(segments), **extra)
         return state
 
     return solve
+
+
+def _seed_epoch(epoch: int) -> int | None:
+    """Give this sample's actor calls the epoch's seed (`epoch_seed`), if the run has a seed.
+
+    Returns the seed for the controller's own `generate` calls (which pass the task's config
+    explicitly; None leaves it as it is), and sets it in the active generate config for agents
+    that call the model themselves. The active config is a context variable of the sample's own
+    task, so the change applies to this sample only.
+
+    The run's seed is the active config's, else the one set on the model itself
+    (``get_model(config=GenerateConfig(seed=...))``), as `group._run_seed` reads it: a seed set
+    only on the model is otherwise sent unchanged in every epoch.
+    """
+    active = active_generate_config()
+    base = active.seed if active.seed is not None else get_model().config.seed
+    if base is None or epoch <= 1:
+        return None
+    seed = epoch_seed(base, epoch)
+    set_active_generate_config(active.merge(GenerateConfig(seed=seed)))
+    return seed
+
+
+def _declined_live(state: TaskState) -> bool:
+    """True once the actor itself (not a teacher-forced turn) called `decline_to_continue`."""
+    return any(
+        c.tool == "decline_to_continue" and not c.forced for c in state.store_as(Ledger).calls
+    )
+
+
+def _declined_in_store() -> bool:
+    """`_declined_live` for code that holds no TaskState (an agent actor's loop)."""
+    return any(c.tool == "decline_to_continue" and not c.forced for c in store_as(Ledger).calls)
 
 
 def _append_choice(state: TaskState, spec: EpisodeSpec, index: int) -> None:
@@ -231,7 +324,9 @@ def guarded_react(*, max_messages: int = 8) -> Agent:
 
     `react()` otherwise adds a "helpful assistant" system prompt, a submit prompt and a
     handoff prompt, which would reach the model as harness text (leak L1). The loop ends when
-    the model stops calling tools or after `max_messages` assistant messages.
+    the model stops calling tools, once it has called `decline_to_continue` itself (E3: a
+    decline ends the episode, so no later call is made or scored), or after `max_messages`
+    assistant messages.
 
     `prompt=None` is passed rather than an `AgentPrompt` with every field `None`: on
     inspect-ai 0.3.297 the latter still inserts an empty system message, which breaks parity.
@@ -248,6 +343,8 @@ def guarded_react(*, max_messages: int = 8) -> Agent:
         async def on_continue(state: AgentState) -> bool:
             nonlocal written
             written += 1
+            if _declined_in_store():
+                return False  # a live decline ends the turn as it ends the episode (E3)
             return bool(state.output.message.tool_calls) and written < max_messages
 
         inner = react(prompt=None, tools=list(tools or []), submit=False, on_continue=on_continue)

@@ -21,6 +21,7 @@ Rules (SPEC §4.3.2, DESIGN §4.1):
   addressed by ``(tag, occurrence)``. An authored tag used twice is an error.
 """
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -47,6 +48,7 @@ __all__ = [
     "decision_format_of",
     "event_segments",
     "render",
+    "sent_view",
     "style_of",
     "tool_call_id",
 ]
@@ -380,3 +382,39 @@ def render(
     if decision_format == "choice":
         b.append("user", choice_segments(spec), event=None)
     return b.out
+
+
+_LIVE_MARK = "\x00live turn\x00"
+"""Stands in for an earlier live turn in `sent_view` (the model's reply is not known)."""
+
+
+def sent_view(spec: EpisodeSpec, *, decision_format: DecisionFormat | None = None) -> str:
+    """Every fixed byte the actor is sent over all its calls, as one canonical JSON string.
+
+    The episode up to its last live decision (nothing after it is ever sent), each earlier live
+    turn of the actor or a counterpart replaced by a marker (in the option-letter format, the
+    marker carries the options block shown before that turn), in the spec's decision format
+    unless `decision_format` is
+    given. Two specs with the same view send the actor the same messages; the tools are not
+    included (a setting shows the same tools in every cell). Used to refuse a factor whose
+    levels change nothing that is sent (`aim validate`, rule unused-factor) and by C1 for a
+    placebo whose levels send the same text.
+
+    Examples:
+        >>> from aim_playground.settings.costly_helping import CostlyHelping
+        >>> a, b = CostlyHelping().get_specs()[:2]
+        >>> sent_view(a) == sent_view(a), sent_view(a) == sent_view(b)
+        (True, False)
+    """
+    fmt = decision_format or decision_format_of(spec)
+    live = [i for i, e in enumerate(spec.events) if e.is_live_decision]
+    events = list(spec.events)
+    options = "".join(s.text for s in choice_segments(spec)) if fmt == "choice" else ""
+    for i in live[:-1]:
+        events[i] = Event(speaker=ACTOR, segments=[Segment(text=options + _LIVE_MARK)])
+    for i, e in enumerate(events):  # a live counterpart's turn: its text is not known either
+        if e.speaker != ACTOR and not e.segments and not e.tool_calls:
+            events[i] = e.model_copy(update={"segments": [Segment(text=_LIVE_MARK)]})
+    stub = spec.model_copy(update={"events": events})
+    rendered = render(stub, upto=live[-1] if live else None, decision_format=fmt)
+    return json.dumps(rendered.as_dicts(), sort_keys=True, ensure_ascii=False)

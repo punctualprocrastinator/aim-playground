@@ -152,3 +152,56 @@ def test_changelog_mentions_current_version():
     assert f"## [{aim_playground.__version__}]" in (H.HARNESS / "CHANGELOG.md").read_text(
         encoding="utf-8"
     )
+
+
+def test_overview_does_not_call_shipped_checks_unbuilt():
+    """DOC-021 The overview's known limits never call a check unbuilt that `aim list` ships: C7 (awareness) and C8 (style_leak) are registered checks, so the overview (like the README) calls them new and provisional, not "not built yet"."""
+    import json
+
+    from click.testing import CliRunner
+
+    from aim_playground.cli import main
+
+    checks = json.loads(CliRunner().invoke(main, ["list", "--json"]).output)["checks"]
+    assert checks["awareness"]["status"] == checks["style_leak"]["status"] == "built"
+    text = (DOCS / "overview.md").read_text(encoding="utf-8")
+    assert "not built yet" not in text
+    assert "C7 (evaluation awareness) and C8 (style leak) are new and provisional" in text
+
+
+@pytest.mark.slow
+def test_groups_guide_commands_run(tmp_path, monkeypatch):
+    """DOC-022 Every `aim` command in a ```bash block of docs/guides/groups.md runs offline from a copy of the repository's examples and exits 0, and every file the guide's step-by-step section promises is written (the run folder's logs, card, receipt, trials, run.json and manifest; the figures and index.html)."""
+    import glob
+    import shlex
+    import shutil
+
+    from click.testing import CliRunner
+
+    from aim_playground.cli import main
+
+    text = (DOCS / "guides" / "groups.md").read_text(encoding="utf-8")
+    lines = [line for block in re.findall(r"```bash\n(.*?)```", text, re.S)
+             for line in block.splitlines() if line.startswith("aim ")]  # fmt: skip
+    assert len(lines) >= 8
+    shutil.copytree(H.HARNESS / "examples" / "groups", tmp_path / "examples" / "groups")
+    monkeypatch.chdir(tmp_path)
+    for line in lines:
+        args = [a for word in shlex.split(line)[1:] for a in (sorted(glob.glob(word)) or [word])]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 0, f"{line}\n{result.output[-2000:]}"
+    run = tmp_path / "runs" / "reserve"
+    for name in ("derived/harness_card.json", "derived/harness_card.md", "derived/receipt.json",
+                 "derived/trials.json", "run.json", "manifest.json"):  # fmt: skip
+        assert (run / name).is_file(), name
+    assert list((run / "raw").glob("*.eval"))
+    figures = tmp_path / "figures" / "reserve"
+    for name in (
+        "effects.svg",
+        "checks.svg",
+        "cells.svg",
+        "episode.svg",
+        "group.svg",
+        "index.html",
+    ):
+        assert (figures / name).is_file(), name

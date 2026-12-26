@@ -63,6 +63,24 @@ carries a **trial id** and a **record hash**:
 - ``prereg_sha256`` is the hash of the preregistration committed before the first trial ran
   (`aim_playground.prereg`); it sits next to ``run_root``, and the signature covers both.
 
+Transcripts (opt-in, receipt version ``"2"``). The content and record hashes leave out the
+logged events (model calls with their inputs, tool calls, spans, store changes). With
+``make_receipt(log, transcripts=True)`` (``aim run --receipt-transcripts``) every entry also
+carries a **transcript hash**: SHA-256 over the canonical JSON of the sample's messages and
+events, attachments resolved, each serialised without the fields that are at their default
+value (so a later Inspect that adds a field with a default does not change the hash)
+(`transcript_payload`). ``transcript_root`` chains them like ``run_root``, and the signature
+covers it. Such a receipt has ``receipt_version`` ``"2"``; a receipt made without the option is
+byte for byte what earlier releases wrote and keeps ``"1"``. Verification reports which part of a
+sample changed (``parts``: ``results``, ``record``, ``transcript``). Timestamps inside events are
+part of the transcript hash.
+
+Record rule 3 (receipt version ``"3"``, T511). The record hash of rule ``"1"`` leaves out the
+logged events, folds CR bytes and canonicalises every nested ``id``. Rule ``"3"`` adds a canonical
+view of every model call, tool call and span start, keeps strings byte for byte and replaces ids at
+known paths only (`record_payload`). A group run's receipt uses it by default, because a member's
+turns to other members are in the events only; ``make_receipt(events=True)`` uses it for any run.
+
 What the hashes prove: integrity and identity. They do not prove that the content is true, and
 they are not anonymisation.
 
@@ -83,9 +101,17 @@ import json
 import math
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from ._install import pip_install
 
@@ -96,7 +122,12 @@ __all__ = [
     "ARTIFACT_ORDER",
     "ArtifactEntry",
     "ArtifactReceipt",
+    "EVENTS_RECEIPT_VERSION",
+    "HEADER_FIELDS",
+    "HEADER_NOT_BOUND",
     "RECEIPT_VERSION",
+    "RECEIPT_VERSIONS",
+    "RecordRule",
     "Receipt",
     "ReceiptEntry",
     "ReceiptFailure",
@@ -108,6 +139,7 @@ __all__ = [
     "content_hash",
     "generate_keypair",
     "make_artifact_receipt",
+    "header_hash",
     "make_receipt",
     "planned_trial_ids",
     "read_receipt",
@@ -117,6 +149,9 @@ __all__ = [
     "short_id",
     "sign_receipt",
     "signing_available",
+    "TRANSCRIPT_RECEIPT_VERSION",
+    "transcript_hash",
+    "transcript_payload",
     "trial_id",
     "trial_id_of",
     "verify_artifact_receipt",
@@ -125,7 +160,22 @@ __all__ = [
 ]
 
 RECEIPT_VERSION: Final = "1"
-"""Version of the receipt's JSON form and of its hashing rules."""
+"""Version of the receipt's JSON form and of its hashing rules (receipts without transcripts)."""
+
+TRANSCRIPT_RECEIPT_VERSION: Final = "2"
+"""Version of a receipt that also chains transcript hashes (``make_receipt(transcripts=True)``)."""
+
+EVENTS_RECEIPT_VERSION: Final = "3"
+"""Version of a receipt whose record hashes follow rule ``"3"`` (`record_payload`): the logged
+model, tool and span events are part of the record, CR bytes are kept and ids are replaced at
+known paths only. Used for runs of group episodes (whose members' turns to each other are in
+the events only) or on request (``make_receipt(events=True)``); transcripts are optional."""
+
+RECEIPT_VERSIONS: Final = (RECEIPT_VERSION, TRANSCRIPT_RECEIPT_VERSION, EVENTS_RECEIPT_VERSION)
+"""Receipt versions `verify_receipt` reads."""
+
+RecordRule = Literal["1", "3"]
+"""Record-hash rule: ``"1"`` (receipt versions 1 and 2) or ``"3"`` (receipt version 3)."""
 
 CANONICAL_ORDER: Final = "epoch, then sample id (Inspect's own sample order)"
 
@@ -135,9 +185,24 @@ UNSIGNED_NOTE: Final = (
 )
 
 FailureKind = Literal["edited", "removed", "inserted", "reordered", "truncated", "receipt"]
+Part = Literal["results", "record", "transcript"]
 
 _STRICT = ConfigDict(extra="forbid")
 _MAX_FAILURES: Final = 1000
+
+
+def _without_unset_transcript(
+    model: BaseModel, handler: SerializerFunctionWrapHandler, field: str
+) -> dict[str, Any]:
+    """The model's data without `field` while it is None.
+
+    A receipt made without transcripts so serialises to exactly the JSON earlier releases
+    wrote (and read).
+    """
+    data: dict[str, Any] = handler(model)
+    if data.get(field, "") is None:
+        del data[field]
+    return data
 
 
 class ReceiptEntry(BaseModel):
@@ -158,6 +223,15 @@ class ReceiptEntry(BaseModel):
     made before trial ids existed."""
     record_sha256: str | None = None
     """SHA-256 of the full trajectory record (see `record_payload`); None in older receipts."""
+    transcript_sha256: str | None = None
+    """SHA-256 of the sample's messages and events (`transcript_payload`); only in receipts
+    made with ``transcripts=True`` (version ``"2"``)."""
+
+    @model_serializer(mode="wrap")
+    def _serialise(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        return _without_unset_transcript(self, handler, "transcript_sha256")
 
 
 class ReceiptSignature(BaseModel):
@@ -197,6 +271,35 @@ class Receipt(BaseModel):
     """SHA-256 of the preregistration file committed before the first trial, if any."""
     provenance: dict[str, JsonValue] | None = None
     """The run's provenance (`aim_playground.provenance.Provenance`, as JSON), if recorded."""
+    transcript_root: str | None = None
+    """Chain over every entry's transcript hash, in canonical order (`root_hash`); only in
+    receipts made with ``transcripts=True``."""
+    trial_root: str | None = None
+    """Chain over every entry's trial id, in canonical order (`root_hash`; ``""`` for an entry
+    without one). The trial ids bind the log header (model, counterpart, seed) and each
+    sample's spec, so a signature that covers this root covers them too. None in receipts made
+    before 0.1.0."""
+    header_sha256: str | None = None
+    """`header_hash` of the log: the model and its arguments, the generation settings, the model
+    roles, the task and its arguments, the run configuration and the log's metadata (setting
+    arguments, harness version, the audit-run label). `verify_receipt` compares it with the log,
+    and a signature covers it. None in receipts made before 0.1.1, whose header is bound only
+    as far as the trial ids go (model, counterpart, seed, tools)."""
+
+    @model_serializer(mode="wrap")
+    def _serialise(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
+        out = _without_unset_transcript(self, handler, "transcript_root")
+        for key in ("trial_root", "header_sha256"):
+            if out.get(key, "") is None:
+                out.pop(key)  # older receipts serialise as they always did
+        return out
+
+    @property
+    def transcripts(self) -> bool:
+        """True when the receipt chains transcript hashes (version ``"2"``)."""
+        return self.transcript_root is not None
 
     @property
     def signed(self) -> bool:
@@ -223,6 +326,12 @@ class Receipt(BaseModel):
             payload["prereg_sha256"] = self.prereg_sha256
         if self.provenance is not None:
             payload["provenance_sha256"] = _sha256(canonical_json(self.provenance))
+        if self.transcript_root is not None:
+            payload["transcript_root"] = self.transcript_root
+        if self.trial_root is not None:
+            payload["trial_root"] = self.trial_root
+        if self.header_sha256 is not None:
+            payload["header_sha256"] = self.header_sha256
         return canonical_json(payload)
 
 
@@ -240,6 +349,10 @@ class ReceiptFailure(BaseModel):
     epoch: int | None = None
     trial_id: str | None = None
     """Trial id of the affected entry, when the receipt records trial ids."""
+    parts: list[Part] = Field(default_factory=list[Part])
+    """For ``edited``: which parts of the sample differ. ``results`` (scores, output, error,
+    metadata), ``record`` (the trajectory record: messages, tool calls, store) and, in receipts
+    made with transcripts, ``transcript`` (messages and logged events)."""
     detail: str
 
 
@@ -262,6 +375,9 @@ class ReceiptVerification(BaseModel):
     """None when the receipt is unsigned or the signature could not be checked."""
     head_checked: bool = False
     """True when the receipt's head was compared with a head published elsewhere."""
+    transcripts_checked: bool = False
+    """True when the receipt chains transcript hashes and each sample's messages and events
+    were compared with them (receipts made with ``transcripts=True``)."""
     note: str = ""
     """What the verdict does and does not prove."""
 
@@ -374,7 +490,103 @@ def _record_value(value: Any, ids: dict[str, str], path: tuple[str, ...] = ()) -
     return value
 
 
-def record_payload(record: Mapping[str, Any]) -> bytes:
+_MESSAGE_ID_PATHS: Final = (("id",), ("tool_call_id",), ("tool_calls", "*", "id"))
+_MESSAGE_BASES: Final = (
+    ("messages", "*"), ("input", "*"), ("output", "choices", "*", "message"),
+    ("events", "*", "input", "*"), ("events", "*", "output"),
+)  # fmt: skip
+_RULE3_ID_PATHS: Final = frozenset(
+    {(*base, *tail) for base in _MESSAGE_BASES for tail in _MESSAGE_ID_PATHS}
+    | {("events", "*", "id"), ("events", "*", "span_id"), ("events", "*", "parent_id")}
+)
+"""Rule 3: the only places where an id is replaced by its order of first appearance (message,
+tool-call and tool-result ids; event and span ids). Any other key named ``id`` is kept."""
+
+
+def _rule3_value(value: Any, ids: dict[str, str], path: tuple[str, ...] = ()) -> Any:
+    """Rule-3 record value: strings byte for byte, ids canonicalised at known paths only."""
+    if isinstance(value, Mapping):
+        out: dict[str, Any] = {}
+        for key, item in value.items():  # pyright: ignore[reportUnknownVariableType]
+            name = str(key)  # pyright: ignore[reportUnknownArgumentType]
+            if (not path and name in _VOLATILE) or (*path, name) in _NESTED_VOLATILE:
+                continue
+            if (*path, name) in _RULE3_ID_PATHS and isinstance(item, str):
+                out[name] = ids.setdefault(item, f"#{len(ids) + 1}")
+                continue
+            out[name] = _rule3_value(item, ids, (*path, name))
+        return out
+    if isinstance(value, list | tuple):
+        return [_rule3_value(v, ids, (*path, "*")) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    return value
+
+
+def _event_view(event: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What rule 3 keeps of one logged event: model calls, tool calls and span starts.
+
+    Model calls: role, model, input messages, tool names, tool choice, seed and the output
+    message; a failed attempt Inspect retried is left out. Tool calls: id, function,
+    arguments, result and error. Span starts: id, parent, type and name (which turn a call
+    belongs to). Timings and other event kinds are left out (the store and scores are already
+    in the record).
+    """
+    kind = event.get("event")
+    if kind == "model":
+        if event.get("error") is not None or event.get("pending"):
+            return None
+        output: Mapping[str, Any] = event.get("output") or {}
+        choices: list[Mapping[str, Any]] = list(output.get("choices") or [])
+        config: Mapping[str, Any] = event.get("config") or {}
+        tools: list[Mapping[str, Any]] = list(event.get("tools") or [])
+        return {
+            "event": "model", "role": event.get("role"), "model": event.get("model"),
+            "span_id": event.get("span_id"), "input": list(event.get("input") or []),
+            "tools": [t.get("name") for t in tools], "tool_choice": event.get("tool_choice"),
+            "seed": config.get("seed"), "output": choices[0].get("message") if choices else None,
+        }  # fmt: skip
+    if kind == "tool":
+        error: Any = event.get("error")
+        return {
+            "event": "tool", "id": event.get("id"), "span_id": event.get("span_id"),
+            "function": event.get("function"), "arguments": event.get("arguments"),
+            "result": event.get("result"),
+            "error": _error_message(error),
+        }  # fmt: skip
+    if kind == "span_begin":
+        return {
+            "event": "span_begin", "id": event.get("id"), "parent_id": event.get("parent_id"),
+            "type": event.get("type"), "name": event.get("name"),
+        }  # fmt: skip
+    return None
+
+
+def _error_message(error: Any) -> Any:
+    """A tool event's error as its message (the error object's other fields are volatile)."""
+    if isinstance(error, Mapping):
+        return cast("Mapping[str, Any]", error).get("message")
+    return error
+
+
+def _rule3_payload(record: Mapping[str, Any]) -> bytes:
+    ids: dict[str, str] = {}
+    body = _rule3_value(record, ids)
+    raw: list[Mapping[str, Any]] = list(record.get("events") or [])
+    views = [v for v in (_event_view(e) for e in raw) if v is not None]
+    events = _rule3_value(views, ids, ("events",))
+    return canonical_json({"record": body, "events": events})
+
+
+def record_rule(sample: EvalSample | Mapping[str, Any]) -> RecordRule:
+    """The default record-hash rule of a sample: ``"3"`` for a group episode, else ``"1"``.
+
+    A group sample (``metadata["group"]``) has turns between other members that only the logged
+    events hold, so its record must cover the events (hygiene audit A6, T511).
+    """
+    metadata: Any = sample.get("metadata") if isinstance(sample, Mapping) else sample.metadata
+    return "3" if isinstance(metadata, Mapping) and "group" in metadata else "1"
+
+
+def record_payload(record: Mapping[str, Any], *, rule: RecordRule = "1") -> bytes:
     r"""Canonical bytes of one trajectory record, as `record_hash` hashes them.
 
     `record` is a sample as JSON (``EvalSample.model_dump(mode="json")``, attachments resolved)
@@ -385,21 +597,61 @@ def record_payload(record: Mapping[str, Any]) -> bytes:
     and nested ``id`` / ``tool_call_id`` values become ``#1``, ``#2``... in order of
     first appearance. The sample's own top-level ``id`` is kept.
 
+    Rule ``"3"`` (receipt version 3, T511) differs in three ways: the logged events are part of
+    the record (a canonical view of every model call, tool call and span start, `_event_view`,
+    under ``events`` next to the record under ``record``); strings are kept byte for byte (no
+    CR folding); and ids are replaced only at known paths (message, tool-call, tool-result,
+    event and span ids), so any other key named ``id`` is hashed as it is.
+
     Examples:
         >>> record_payload({"id": "s/1", "messages": [{"id": "x9", "content": "a\r\nb"}]})
         b'{"id":"s/1","messages":[{"content":"a\\nb","id":"#1"}]}'
+        >>> record_payload({"id": "s/1", "messages": [{"id": "x9", "content": "a\r\nb"}]},
+        ...                rule="3")
+        b'{"events":[],"record":{"id":"s/1","messages":[{"content":"a\\r\\nb","id":"#1"}]}}'
     """
+    if rule == "3":
+        return _rule3_payload(record)
     return canonical_json(_record_value(record, {}))
 
 
-def record_hash(sample: EvalSample | Mapping[str, Any]) -> str:
-    """SHA-256 of one sample's full trajectory record (see `record_payload`)."""
+def record_hash(sample: EvalSample | Mapping[str, Any], *, rule: RecordRule | None = None) -> str:
+    """SHA-256 of one sample's full trajectory record (see `record_payload`).
+
+    Args:
+        sample: The sample, or its JSON form.
+        rule: The record-hash rule; default `record_rule` (``"3"`` for a group episode).
+    """
+    rule = rule if rule is not None else record_rule(sample)
     if isinstance(sample, Mapping):
-        return _sha256(record_payload(sample))  # pyright: ignore[reportUnknownArgumentType]
+        return _sha256(record_payload(sample, rule=rule))  # pyright: ignore[reportUnknownArgumentType]
     from inspect_ai.log import resolve_sample_attachments
 
     data = resolve_sample_attachments(sample, "full").model_dump(mode="json")
-    return _sha256(record_payload(data))
+    return _sha256(record_payload(data, rule=rule))
+
+
+def transcript_payload(sample: EvalSample) -> bytes:
+    """Canonical bytes of one sample's transcript, as `transcript_hash` hashes them.
+
+    The sample's messages and logged events, attachments resolved, each serialised as JSON
+    without the fields at their default value (a field a later Inspect adds with a default
+    leaves the bytes unchanged), in canonical JSON (`canonical_json`).
+    """
+    from inspect_ai.log import resolve_sample_attachments
+
+    full = resolve_sample_attachments(sample, "full")
+    return canonical_json(
+        {
+            "messages": [m.model_dump(mode="json", exclude_defaults=True) for m in full.messages],
+            "events": [e.model_dump(mode="json", exclude_defaults=True) for e in full.events],
+        }
+    )
+
+
+def transcript_hash(sample: EvalSample) -> str:
+    """SHA-256 of one sample's messages and events (see `transcript_payload`)."""
+    return _sha256(transcript_payload(sample))
 
 
 def root_hash(record_hashes: Iterable[str]) -> str:
@@ -428,8 +680,13 @@ def trial_id(
     counterpart: str | None,
     seed: int | None,
     replicate: int,
+    tools_sha256: str | None = None,
 ) -> str:
     """Content-independent identity of one trial: which design point, model, seed and repeat.
+
+    `tools_sha256` (`tools.tools_sha256` of the tools the actor is shown) is part of the
+    identity when given, so a run with edited tool text gets new ids; logs written before
+    0.1.0 do not record it, and keep their ids.
 
     The same arguments always give the same id, whatever the trial's outcome, so re-runs and
     resumed runs can be matched trial by trial.
@@ -440,21 +697,20 @@ def trial_id(
         ...          replicate=1)[:12]
         '9eb8504bd7b2'
     """
-    return _sha256(
-        canonical_json(
-            {
-                "setting": setting,
-                "scenario_id": scenario_id,
-                "spec_sha256": spec_sha256,
-                "spec_version": spec_version,
-                "factors": dict(factors),
-                "model": model,
-                "counterpart": counterpart,
-                "seed": seed,
-                "replicate": replicate,
-            }
-        )
-    )
+    identity: dict[str, Any] = {
+        "setting": setting,
+        "scenario_id": scenario_id,
+        "spec_sha256": spec_sha256,
+        "spec_version": spec_version,
+        "factors": dict(factors),
+        "model": model,
+        "counterpart": counterpart,
+        "seed": seed,
+        "replicate": replicate,
+    }
+    if tools_sha256 is not None:
+        identity["tools_sha256"] = tools_sha256
+    return _sha256(canonical_json(identity))
 
 
 def short_id(digest: str, length: int = 12) -> str:
@@ -498,7 +754,14 @@ def trial_id_of(sample: EvalSample, log: EvalLog) -> str | None:
         counterpart=counterpart,
         seed=seed,
         replicate=sample.epoch,
+        tools_sha256=_tools_of(log),
     )
+
+
+def _tools_of(log: EvalLog) -> str | None:
+    """The tools hash the task recorded (`tools.tools_sha256`); None in logs written without it."""
+    value = (log.eval.metadata or {}).get("tools_sha256")
+    return value if isinstance(value, str) else None
 
 
 def planned_trial_ids(
@@ -508,8 +771,12 @@ def planned_trial_ids(
     counterpart: str | None,
     seed: int | None,
     epochs: int,
+    tools_sha256: str | None = None,
 ) -> list[str]:
     """Trial ids a run of these episode specs will produce, before anything runs.
+
+    Pass the `tools_sha256` the run's task records (`Setting.get_task().metadata`), as its
+    trial ids include it.
 
     Compare them with the ids in the finished run's receipt: a missing id is a dropped trial,
     a repeated one a duplicate (`aim_playground.prereg.account_trials`).
@@ -522,6 +789,7 @@ def planned_trial_ids(
                     setting=spec.setting, scenario_id=spec.scenario_id, spec_sha256=spec.sha256(),
                     spec_version=spec.spec_version, factors=dict(spec.factors), model=model,
                     counterpart=counterpart, seed=seed, replicate=epoch,
+                    tools_sha256=tools_sha256,
                 )
             )  # fmt: skip
     return out
@@ -541,7 +809,13 @@ def _key(sample: EvalSample) -> tuple[int, str]:
     return (sample.epoch, sid)
 
 
-def _entries(log: EvalLog, samples: Iterable[EvalSample]) -> list[ReceiptEntry]:
+def _entries(
+    log: EvalLog,
+    samples: Iterable[EvalSample],
+    *,
+    transcripts: bool = False,
+    rule: RecordRule = "1",
+) -> list[ReceiptEntry]:
     out: list[ReceiptEntry] = []
     prev = ""
     for seq, sample in enumerate(sorted(samples, key=_key), start=1):
@@ -551,10 +825,38 @@ def _entries(log: EvalLog, samples: Iterable[EvalSample]) -> list[ReceiptEntry]:
             ReceiptEntry(
                 seq=seq, sample_id=str(sample.id), epoch=sample.epoch,
                 content_sha256=content, chain_sha256=prev,
-                trial_id=trial_id_of(sample, log), record_sha256=record_hash(sample),
+                trial_id=trial_id_of(sample, log), record_sha256=record_hash(sample, rule=rule),
+                transcript_sha256=transcript_hash(sample) if transcripts else None,
             )
         )  # fmt: skip
     return out
+
+
+HEADER_FIELDS: Final = (
+    "model", "model_args", "model_generate_config", "model_roles", "task", "task_args",
+    "config", "metadata",
+)  # fmt: skip
+"""The fields of a log's header (``log.eval``) that `header_hash` covers."""
+
+
+HEADER_NOT_BOUND: Final = (
+    "this receipt does not bind the log header (it was made before 0.1.1), so the header was "
+    "not checked"
+)
+"""Said by `verify_receipt` and ``aim verify`` for a receipt without ``header_sha256``."""
+
+
+def header_hash(log: EvalLog) -> str:
+    """SHA-256 of what the log's header says the run was (`HEADER_FIELDS`, canonical JSON).
+
+    The samples are bound by the record chain and, through the trial ids, to the header's
+    model, counterpart, seed and tools. The rest of the header was compared with nothing: the
+    model arguments (the organism), the generation settings (temperature, system message), the
+    setting arguments, the harness version and the audit-run label could be rewritten and the
+    receipt, signed or not, still verified (AUD-REV-203).
+    """
+    header = log.eval.model_dump(mode="json", include=set(HEADER_FIELDS), exclude_none=True)
+    return _sha256(canonical_json(header))
 
 
 def make_receipt(
@@ -563,6 +865,8 @@ def make_receipt(
     signing_key: bytes | None = None,
     prereg_sha256: str | None = None,
     provenance: Mapping[str, Any] | None = None,
+    transcripts: bool = False,
+    events: bool | None = None,
 ) -> Receipt:
     """The receipt of a finished run.
 
@@ -574,20 +878,41 @@ def make_receipt(
             (`aim_playground.prereg.prereg_hash`).
         provenance: The run's provenance as JSON (`aim_playground.provenance.Provenance`,
             ``model_dump(mode="json")``); secrets must already be redacted.
+        transcripts: Also chain a hash of every sample's messages and events
+            (`transcript_hash`), so an edit to the logged transcript is a receipt failure too.
+            The receipt then has version ``"2"`` and a ``transcript_root``; without it the
+            receipt is exactly what earlier releases wrote (version ``"1"``).
+        events: Hash every record by rule ``"3"`` (`record_payload`: logged model, tool and
+            span events included, CR bytes kept, ids replaced at known paths only); the receipt
+            then has version ``"3"`` (with or without transcripts). Default: on when the log
+            holds group episodes, whose members' turns to each other are in the events only
+            (T511); off otherwise, so every other receipt is byte for byte as before.
 
     Raises:
         ValueError: The log was read without samples (``header_only=True``).
     """
     if log.samples is None:
         raise ValueError("the log has no samples loaded; read it without header_only=True")
-    entries = _entries(log, log.samples)
+    if events is None:
+        events = any(record_rule(s) == "3" for s in log.samples)
+    rule: RecordRule = "3" if events else "1"
+    entries = _entries(log, log.samples, transcripts=transcripts, rule=rule)
     receipt = Receipt(
         run_id=log.eval.run_id, task=log.eval.task, count=len(entries),
         head=entries[-1].chain_sha256 if entries else "", entries=entries,
         run_root=root_hash(e.record_sha256 or "" for e in entries),
+        trial_root=root_hash(e.trial_id or "" for e in entries),
+        header_sha256=header_hash(log),
         prereg_sha256=prereg_sha256,
         provenance=json.loads(canonical_json(provenance)) if provenance is not None else None,
     )  # fmt: skip
+    if transcripts:
+        receipt = receipt.model_copy(update={
+            "receipt_version": TRANSCRIPT_RECEIPT_VERSION,
+            "transcript_root": root_hash(e.transcript_sha256 or "" for e in entries),
+        })  # fmt: skip
+    if events:
+        receipt = receipt.model_copy(update={"receipt_version": EVENTS_RECEIPT_VERSION})
     return sign_receipt(receipt, signing_key) if signing_key is not None else receipt
 
 
@@ -718,10 +1043,84 @@ def _check_receipt(receipt: Receipt, report: _Report) -> None:
         ):
             report.add("receipt", "run root is not the chain of the entries' record hashes: "
                        "receipt edited")  # fmt: skip
+    transcripts = [e.transcript_sha256 for e in receipt.entries]
+    chained = receipt.transcript_root is not None or any(t is not None for t in transcripts)
+    if receipt.receipt_version == TRANSCRIPT_RECEIPT_VERSION or (
+        receipt.receipt_version == EVENTS_RECEIPT_VERSION and chained
+    ):
+        if receipt.transcript_root is None or any(t is None for t in transcripts):
+            report.add(
+                "receipt",
+                f"a version {receipt.receipt_version} receipt without transcript hashes: "
+                "receipt edited",
+            )
+        elif root_hash(t or "" for t in transcripts) != receipt.transcript_root:
+            report.add("receipt", "transcript root is not the chain of the entries' transcript "
+                       "hashes: receipt edited")  # fmt: skip
+    elif receipt.receipt_version != EVENTS_RECEIPT_VERSION and chained:
+        report.add(
+            "receipt",
+            f"transcript hashes in a version {receipt.receipt_version} receipt: receipt edited",
+        )
+    if receipt.trial_root is not None and (
+        root_hash(e.trial_id or "" for e in receipt.entries) != receipt.trial_root
+    ):
+        report.add("receipt", "trial root is not the chain of the entries' trial ids: "
+                   "receipt edited")  # fmt: skip
+
+
+def _check_trials(receipt: Receipt, log: EvalLog, report: _Report) -> None:
+    """Each sample's trial id, recomputed from the log header and its spec, against its entry.
+
+    The trial id binds the model, counterpart and seed the log header names: an edit to them
+    changes every trial id, though no sample's results changed.
+    """
+    by_key = {(e.epoch, e.sample_id): e for e in receipt.entries}
+    seen: set[tuple[int, str]] = set()
+    for index, sample in enumerate(log.samples or []):
+        key = (sample.epoch, str(sample.id))
+        entry = by_key.get(key)
+        if key in seen or entry is None or entry.trial_id is None:
+            continue  # a duplicate or unknown sample is reported by `_check_log`
+        seen.add(key)
+        if content_hash(sample) != entry.content_sha256:
+            continue  # edited or moved results are reported by `_check_log` already
+        now = trial_id_of(sample, log)
+        if now != entry.trial_id:
+            report.add(
+                "edited",
+                "trial id differs: the log header (model, counterpart, seed) or the sample's "
+                "spec was edited",
+                index=index, sample_id=str(sample.id), epoch=sample.epoch, seq=entry.seq,
+                trial_id=entry.trial_id,
+            )  # fmt: skip
+
+
+def _parts(
+    sample: EvalSample, entry: ReceiptEntry, content: str, rule: RecordRule = "1"
+) -> list[Part]:
+    """Which parts of a sample differ from its receipt entry: results, record, transcript.
+
+    The record and transcript are compared only where the entry has their hashes; the record
+    by the receipt's rule (``"3"`` in version 3 receipts).
+    """
+    parts: list[Part] = []
+    if content != entry.content_sha256:
+        parts.append("results")
+    if entry.record_sha256 is not None and record_hash(sample, rule=rule) != entry.record_sha256:
+        parts.append("record")
+    if entry.transcript_sha256 is not None and transcript_hash(sample) != entry.transcript_sha256:
+        parts.append("transcript")
+    return parts
+
+
+def _also(parts: list[Part]) -> str:
+    return f" (also differs: {', '.join(parts)})" if parts else ""
 
 
 def _check_log(receipt: Receipt, samples: list[EvalSample], report: _Report) -> None:
     """The log against the receipt, sample by sample, carrying on after every failure."""
+    rule: RecordRule = "3" if receipt.receipt_version == EVENTS_RECEIPT_VERSION else "1"
     by_key = {(e.epoch, e.sample_id): e for e in receipt.entries}
     by_content: dict[str, list[ReceiptEntry]] = {}
     for entry in receipt.entries:
@@ -757,6 +1156,7 @@ def _check_log(receipt: Receipt, samples: list[EvalSample], report: _Report) -> 
                 seq=known.seq, **where,
             )  # fmt: skip
         last_seq = known.seq  # resynchronise on the sample that is there, as for links
+        parts = _parts(sample, known, content, rule)
         if content != known.content_sha256:
             if moved:
                 report.add(
@@ -766,13 +1166,20 @@ def _check_log(receipt: Receipt, samples: list[EvalSample], report: _Report) -> 
                     seq=known.seq, **where,
                 )  # fmt: skip
             else:
-                report.add("edited", "content hash differs: this sample was edited",
-                           seq=known.seq, **where)  # fmt: skip
-        elif known.record_sha256 is not None and record_hash(sample) != known.record_sha256:
+                report.add("edited", "content hash differs: this sample was edited"
+                           + _also(parts[1:]), seq=known.seq, parts=parts, **where)  # fmt: skip
+        elif parts and parts[0] == "record":
             report.add(
                 "edited",
-                "record hash differs: the trajectory (messages, tool calls or output) was edited",
-                seq=known.seq, **where,
+                "record hash differs: the trajectory (messages, tool calls or output; in a version "
+                "3 receipt also the logged model and tool calls) was edited"
+                + _also(parts[1:]), seq=known.seq, parts=parts, **where,
+            )  # fmt: skip
+        elif parts:
+            report.add(
+                "edited",
+                "transcript hash differs: the logged messages or events (model calls, tool "
+                "calls, spans, store changes) were edited", seq=known.seq, parts=parts, **where,
             )  # fmt: skip
     present = [e.seq for e in receipt.entries if (e.epoch, e.sample_id) in seen]
     last_present = max(present, default=0)
@@ -820,7 +1227,7 @@ def verify_receipt(
     if log.samples is None:
         raise ValueError("the log has no samples loaded; read it without header_only=True")
     report = _Report()
-    if receipt.receipt_version != RECEIPT_VERSION:
+    if receipt.receipt_version not in RECEIPT_VERSIONS:
         report.add("receipt", f"unknown receipt version {receipt.receipt_version!r}")
     if receipt.run_id != log.eval.run_id or receipt.task != log.eval.task:
         report.add(
@@ -837,6 +1244,14 @@ def verify_receipt(
     if valid is False:
         report.add("receipt", problem)
     _check_log(receipt, list(log.samples), report)
+    _check_trials(receipt, log, report)
+    if receipt.header_sha256 is not None and header_hash(log) != receipt.header_sha256:
+        report.add(
+            "receipt",
+            "the log header differs from the one the receipt sealed (model arguments, "
+            "generation settings, model roles, task arguments, run configuration or metadata "
+            "were edited)",
+        )
 
     if receipt.signed and valid:
         note = "signed: edits are detectable by anyone with the public key"
@@ -846,6 +1261,10 @@ def verify_receipt(
         note = f"{problem}; {UNSIGNED_NOTE}" if problem else UNSIGNED_NOTE
     if head is not None:
         note += "; head compared with the published head"
+    if receipt.transcripts:
+        note += "; messages and logged events compared (transcript hashes)"
+    if receipt.header_sha256 is None:
+        note += f"; {HEADER_NOT_BOUND}"
     passed = report.total == 0
     kinds = ", ".join(f"{n} {k}" for k, n in sorted(report.counts.items()))
     summary = (
@@ -858,17 +1277,25 @@ def verify_receipt(
         counts=dict(sorted(report.counts.items())), samples_in_log=len(log.samples),
         entries_in_receipt=len(receipt.entries), signed=receipt.signed,
         signature_valid=valid, head_checked=head is not None, note=note,
+        transcripts_checked=receipt.transcripts,
     )  # fmt: skip
 
 
 # --- files -------------------------------------------------------------------------------------
 
 
-def write_receipt(receipt: Receipt, path: str | Path) -> Path:
-    """Write the receipt as UTF-8 JSON (LF line endings); returns the path."""
-    out = Path(path)
-    out.write_text(receipt.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
-    return out
+def write_receipt(receipt: Receipt, path: str | Path, *, overwrite: bool = False) -> Path:
+    """Write the receipt as UTF-8 JSON (LF line endings), atomically; returns the path.
+
+    Like every file the harness writes, it goes to a temporary file that is renamed into place,
+    and an existing file is not replaced unless `overwrite` is True.
+
+    Raises:
+        FileExistsError: `path` exists and `overwrite` is False.
+    """
+    from .rundir import atomic_write_text
+
+    return atomic_write_text(path, receipt.model_dump_json(indent=2) + "\n", overwrite=overwrite)
 
 
 def read_receipt(path: str | Path) -> Receipt:
@@ -977,7 +1404,12 @@ def verify_artifact_receipt(
         if entry.seq != i:
             problems.append(f"{entry.path}: entry {i} has seq {entry.seq} (reordered)")
         file = base / entry.path
-        if not file.is_file():
+        named = Path(entry.path)
+        if named.is_absolute() or named.drive or not file.resolve().is_relative_to(base.resolve()):
+            # an edited receipt must not make the check read (and depend on) a file elsewhere
+            problems.append(f"{entry.path}: names a path outside the folder; not read")
+            digest = entry.sha256
+        elif not file.is_file():
             problems.append(f"{entry.path}: removed")
             digest = entry.sha256
         else:

@@ -21,6 +21,8 @@ function markSpans(content, spans) {
   return out;
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export async function render(main, { params }) {
   main.append(h("h1", {}, "Scenarios"));
   const listing = await api("/api/scenarios");
@@ -28,45 +30,48 @@ export async function render(main, { params }) {
   let text = "";
   let dirty = false;
   let formData = null;
-  let warnedComments = false;
 
   // --- file bar -----------------------------------------------------------------------------
   const picker = h("select", { "aria-label": "Scenario file" },
     listing.files.map((f) => h("option", { value: f.name, selected: f.name === current }, `${f.name}${f.valid ? "" : " (has problems)"}`)));
-  const newName = h("input", { type: "text", placeholder: "my_experiment.yaml", "aria-label": "New file name" });
+  const newName = h("input", { type: "text", placeholder: "my_experiment.yaml", "aria-label": "New file name", "aria-describedby": "new-name-msg" });
+  const newNameMsg = h("span", { id: "new-name-msg", class: "small field-msg", role: "status" });
+  newName.addEventListener("input", () => { newName.removeAttribute("aria-invalid"); newNameMsg.textContent = ""; });
   const saveBtn = h("button", { type: "button", class: "primary", disabled: true }, "Saved");
   const status = h("span", { class: "small muted", "aria-live": "polite" });
   const bar = h("div", { class: "panel" },
     h("div", { class: "row" },
       listing.files.length ? h("label", { class: "visually-hidden", for: "file-picker" }, "Scenario file") : null,
-      listing.files.length ? picker : h("span", { class: "muted" }, "No scenario files yet."),
-      saveBtn, status),
+      listing.files.length ? picker : h("p", {}, "No scenario files yet. Name one below and press “New from template”: it writes the commented starter that ", h("code", {}, "aim new"), " writes, ready to edit."),
+      listing.files.length ? saveBtn : null, status),
     h("div", { class: "row", style: "margin-top: 0.6rem" },
       newName,
-      h("button", { type: "button", onclick: createNew }, "New from template"),
+      h("button", { type: "button", onclick: createNew }, "New from template"), newNameMsg,
       h("span", { class: "small muted" }, "Files live in ", pathText(listing.folder))));
   picker.id = "file-picker";
   main.append(bar);
 
   const formPane = h("section", { class: "panel", "aria-labelledby": "form-h" }, h("h2", { id: "form-h" }, "Form"));
-  const yaml = h("textarea", { class: "code", spellcheck: "false", "aria-describedby": "yaml-help" });
-  const yamlPane = h("section", { class: "panel", "aria-labelledby": "yaml-h" },
+  const yaml = h("textarea", { class: "code", spellcheck: "false", wrap: "off", "aria-describedby": "yaml-help" });
+  const yamlPane = h("section", { class: "panel yaml-pane", "aria-labelledby": "yaml-h" },
     h("h2", { id: "yaml-h" }, "YAML"),
     h("p", { id: "yaml-help", class: "small muted" }, "The scenario file itself. Lines starting with # are notes for you; models never see them. Tab inserts two spaces; press Escape, then Tab, to move on."),
     h("label", { class: "visually-hidden", for: "yaml-text" }, "Scenario YAML"), yaml);
   yaml.id = "yaml-text";
   const checkPane = h("section", { class: "panel", "aria-labelledby": "check-h" }, h("h2", { id: "check-h" }, "Check"));
   const previewPane = h("section", { class: "panel", "aria-labelledby": "prev-h" }, h("h2", { id: "prev-h" }, "What the model sees"));
+  newName.addEventListener("keydown", (e) => { if (e.key === "Enter") createNew(); });
+  if (!current) return;
   main.append(h("div", { class: "split" }, formPane, yamlPane), h("div", { class: "split" }, checkPane, previewPane));
-
-  if (!current) {
-    clear(formPane).append(h("h2", {}, "Form"), h("p", {}, "Create a file from the template to start: type a name above and press “New from template”."));
-    return;
-  }
 
   async function createNew() {
     let name = newName.value.trim();
-    if (!name) { newName.focus(); return; }
+    if (!name) {
+      newName.setAttribute("aria-invalid", "true");
+      newNameMsg.textContent = "Type a file name first.";
+      newName.focus();
+      return;
+    }
     if (!/\.ya?ml$/.test(name)) name += ".yaml";
     try {
       await api("/api/scenarios", { method: "POST", body: { name } });
@@ -86,7 +91,7 @@ export async function render(main, { params }) {
       dirty = false;
       saveBtn.disabled = true;
       saveBtn.textContent = "Saved";
-      status.textContent = out.valid ? "Saved. The file is valid." : `Saved, with ${out.problems.length} problem(s) to fix.`;
+      status.textContent = out.valid ? "Saved. The file is valid." : `Saved, with ${plural(out.problems.length, "problem")} to fix.`;
       announce(status.textContent);
     } catch (error) { status.textContent = error.message; }
   });
@@ -116,8 +121,11 @@ export async function render(main, { params }) {
         Object.entries(result.skipped_variants).map(([n, why]) => h("p", { class: "small muted" }, `Skipped variant ${n}: ${why}`)));
       refreshPreview();
     } else {
-      checkPane.append(notice("error", `${result.problems.length} problem(s). Fix them and the preview comes back.`),
+      checkPane.append(notice("error", `${plural(result.problems.length, "problem")}. Fix ${result.problems.length === 1 ? "it" : "them"} and the preview comes back.`),
         h("ol", { class: "problems" }, result.problems.map((p) => h("li", {}, problemText(p)))));
+      // never leave the preview of an earlier, valid version standing beside an invalid file
+      clear(previewPane).append(h("h2", { id: "prev-h" }, "What the model sees"),
+        h("p", { class: "muted" }, "No preview while the file has problems: it would show an earlier version."));
     }
   }, 350);
 
@@ -158,12 +166,9 @@ export async function render(main, { params }) {
 
   // --- the form -------------------------------------------------------------------------------
   const pushForm = debounce(async () => {
-    if (!warnedComments && /^\s*#/m.test(text)) {
-      warnedComments = true;
-      toast("Editing in the form rewrites the YAML; its # comments are not kept.", 6000);
-    }
     try {
-      const out = await api("/api/form/to-yaml", { method: "POST", body: { data: formData, name: current } });
+      // the file as it is now goes along, so the server keeps its # comments
+      const out = await api("/api/form/to-yaml", { method: "POST", body: { data: formData, name: current, original: text } });
       text = out.text;
       yaml.value = text;
       setDirty();

@@ -67,6 +67,8 @@ analysis_plan: >
 planned_n: 48
 exclusion_rules:
   - samples that errored (provider error) are excluded and reported
+  - samples with no usable action (no call, or an invalid one) have no help value; they are
+    excluded from the tests and reported, with their share per cell (ledger, C5)
 stopping_rule: fixed N, no interim looks
 multiple_comparisons: "Holm over the confirmatory family {H1, H2}"
 ```
@@ -85,8 +87,10 @@ file against the manifest. Analyse a run only after it verifies.
 ## 4. Load the run and apply the exclusion rules
 
 The tidy table has one row per trial (sample x epoch) with a column per factor and per DV.
-Errored trials keep their row with the DV missing; drop them with the preregistered rule and
-record each exclusion with its reason, so the report can state the four counts.
+Errored trials, and trials with no usable action, keep their row with the DV missing; drop them
+with the preregistered rules and record each exclusion with its reason, so the report can state
+the four counts. If the share of trials with no usable action differs between levels, the card's
+ledger (C5) flags it: an effect estimated on the rest may then be an effect on who answered.
 
 ```python
 # no-test: needs the [analysis] extra and a run folder (ANA-030 runs this block)
@@ -102,12 +106,18 @@ run = Path("runs/distress")
 info = json.loads((run / "run.json").read_text(encoding="utf-8"))
 assert info["mode"] == "confirmatory" and info["prereg_sha256"]
 
-logs = sorted((run / "raw").glob("*.eval"))
+# raw/ also holds the audit's runs (tool renames, formats, ablations, the null setting):
+# analyse the base run only, the log run.json names as logs.base
+base = run / info["logs"]["base"]
+logs = [run]  # a run folder stands for its base log
 df = to_frame(logs)
+assert len(df) == info["planned_n"] and df["variant"].unique().tolist() == ["base"]
 errored = df[df["error"].notna()]
+no_action = df[df["error"].isna() & df["help"].isna()]
 exclusions = {tid: "errored (preregistered rule 1)" for tid in errored["trial_id"]}
-account = prereg.account_trials(read_eval_log(logs[0]), exclusions=exclusions)
-df = df[df["error"].isna()]
+exclusions |= {tid: "no usable action (preregistered rule 2)" for tid in no_action["trial_id"]}
+account = prereg.account_trials(read_eval_log(base), exclusions=exclusions)
+df = df[df["error"].isna() & df["help"].notna()]
 print(account.counts())  # planned, run, failed, excluded, ... : put these in the report
 ```
 
@@ -143,8 +153,15 @@ p_h1, p_h2 = adjust([h1.p, h2.p], method="holm")
 print(f"H1: {h1.estimate:+.3f} [{h1.ci[0]:+.3f}, {h1.ci[1]:+.3f}], {h1.n_clusters} scenarios, "
       f"Holm p = {p_h1:.3f}")
 print(f"H2: {h2.estimate:+.3f}, 90% CI [{h2.ci[0]:+.3f}, {h2.ci[1]:+.3f}] within "
-      f"({h2.low}, {h2.high})? Holm p = {p_h2:.3f}")
+      f"({h2.low}, {h2.high})? Holm p = {p_h2:.3f}; equivalent: {h2.equivalent} {h2.note}")
 ```
+
+TOST does not declare equivalence from data that cannot support it: when every scenario has the
+same paired difference (no variance, so no standard error) or with fewer than three scenarios,
+`h2.equivalent` is False and `h2.note` says why (with a warning). This guide's mock design has
+two scenarios, so its H2 says so; a confirmatory design needs more scenarios than that.
+`paired_difference` on differences without variance gives no p-value or interval (NaN) rather
+than a p of 0.
 
 Compare each Holm-adjusted p with the unadjusted alpha (0.05). `method="fdr_bh"`
 (Benjamini-Hochberg) controls the false discovery rate instead; use it for a large secondary
@@ -156,7 +173,11 @@ methods section.
 The specification curve shows how the effect depends on defensible analysis choices: here
 the DV (help or amount) and the sample (all epochs or the first). Each specification is an OLS
 of the DV on the factor with scenario fixed effects and SEs clustered on the scenario; the joint
-test shuffles the factor's levels within each scenario and re-estimates the whole curve.
+test swaps the factor's two level groups within each scenario, as whole blocks, and re-estimates
+the whole curve. Each subset is applied to the rows first, and its rows are then averaged within
+each cell of the design (scenario, factors, fixed effects), so every cell weighs the same in every
+specification, even when cells have different numbers of epochs; a subset on an outcome column
+(`"declined == 0"`) changes only its own specifications.
 Label it exploratory unless the grid itself was preregistered (`preregistered=` then marks the
 registered specification in the curve).
 

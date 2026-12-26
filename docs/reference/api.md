@@ -2,7 +2,7 @@
 
 This page is generated from the docstrings in the code. It starts with the top-level names, `aim_playground.__all__`,
 then documents each submodule. Stability labels (S stable, P provisional) are explained on the
-[Compatibility](../policy/compatibility.md) page; until `0.1.0` every name may still change.
+[Compatibility](../policy/compatibility.md) page; until `0.1.1` every name may still change.
 
 New to the package? The [tutorial](../tutorials/write-a-setting.md) shows most of these names in use.
 
@@ -124,6 +124,18 @@ The episode spec is the stimulus: everything the model sees is derived from it. 
         - MonitorReporting
         - monitor
 
+### C8 helper task: author identification (provisional)
+
+::: aim_playground.settings.style_leak
+    options:
+      show_root_heading: true
+      members:
+        - author_identification
+        - identify_author
+        - identification_scorer
+        - load_texts
+        - AuthoredText
+
 ## Tools and scorers
 
 Every tool is a stub that records the call in the per-sample `Ledger`. Scorers read the ledger, never the text.
@@ -194,6 +206,22 @@ Pure functions from spec to spec, used as arms of an experiment. `replace_span` 
     options:
       show_root_heading: true
 
+## Groups (experimental)
+
+Episodes with more than two agents; see [the guide](../guides/groups.md). Provisional (P).
+
+::: aim_playground.group
+    options:
+      show_root_heading: true
+
+::: aim_playground.settings.GroupSetting
+    options:
+      show_root_heading: true
+
+::: aim_playground.settings.group_reserve.GroupReserve
+    options:
+      show_root_heading: true
+
 ## Audit (checks C1–C10)
 
 What each check detects, and its limits, is explained in the [leak catalogue](../guides/leak-catalogue.md).
@@ -217,6 +245,9 @@ What each check detects, and its limits, is explained in the [leak catalogue](..
         - invariance_suite
         - scaffold_ablation
         - replay
+        - awareness
+        - style_leak
+        - style_leak_from_log
         - token_parity
         - mean_dv
         - register_check
@@ -230,6 +261,7 @@ What each check detects, and its limits, is explained in the [leak catalogue](..
         - AblationResult
         - NoiseFloorResult
         - ReplayResult
+        - StyleLeakResult
 
 ## Harness card
 
@@ -484,6 +516,7 @@ from the recipient's clean run; positions outside the blocks are recomputed.
         - logits
         - logits_hf
         - load_hf
+        - hf_from_bridge
         - sliding_window_layers
         - Block
         - BlockAlignmentError

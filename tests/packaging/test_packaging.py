@@ -209,6 +209,7 @@ def test_wheel_and_sdist_build_and_install_cleanly(tmp_path):
         n.startswith("tests/") for n in names
     )
     assert any("settings/box1/data/NOTICE" in n for n in names)
+    assert any("settings/style_leak/data/texts.json" in n for n in names)
 
 
 def test_deprecation_helper_exists():

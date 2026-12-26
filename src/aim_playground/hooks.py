@@ -14,7 +14,7 @@ import hashlib
 import json
 from typing import Any, Final
 
-from inspect_ai.hooks import BeforeModelGenerate, Hooks, SampleAttemptEnd, hooks
+from inspect_ai.hooks import BeforeModelGenerate, Hooks, RunStart, SampleAttemptEnd, hooks
 from inspect_ai.log import transcript
 from inspect_ai.model import ChatMessage
 from inspect_ai.tool import ToolInfo
@@ -134,6 +134,12 @@ class SendRecorder(Hooks):
             hooks=registered_hooks(enabled_only=True),
         )
         transcript().info(record.model_dump(mode="json"), source=RECORD_SOURCE)
+
+    async def on_run_start(self, data: RunStart) -> None:
+        """Let `aim run` record a stop signal that lands in this eval (AUD-GROUP-39)."""
+        from . import _interrupt
+
+        _interrupt.track_loop_handler()
 
     async def on_sample_attempt_end(self, data: SampleAttemptEnd) -> None:
         """Forget the call counter of a finished attempt (a retry starts again at 0)."""

@@ -1,20 +1,23 @@
 import { api, h, verdictBadge, stateTag, when, errorBox, pathText, exampleBadge } from "../ui.js";
 
 function checksCell(run) {
-  if (run.status === "failed") return stateTag("fail", "run stopped");
+  if (run.status === "stopped") return stateTag("warn", "stopped before the end");
+  if (run.status === "failed") return stateTag("fail", "did not complete");
   if (!run.has_card) return stateTag("none", run.kind === "mech" ? "mech run" : "no card");
-  if (!run.failed_checks || run.failed_checks.length === 0) return verdictBadge(true);
-  return stateTag("fail", `failed: ${run.failed_checks.join(", ")}`);
+  const open = run.no_verdict_checks ?? [];
+  const note = open.length ? h("div", { class: "small muted" }, `no verdict: ${open.join(", ")}`) : null;
+  if (!run.failed_checks || run.failed_checks.length === 0) return [verdictBadge(true), note];
+  return [stateTag("fail", `failed: ${run.failed_checks.join(", ")}`), note];
 }
 
 const HOME_ROWS = 50;
 
 export async function render(main) {
   main.append(h("h1", { class: "visually-hidden" }, "Home"));
-  const intro = h("div", { class: "panel" },
+  const intro = h("div", { class: "intro" },
     h("img", { class: "lockup lockup-paper", src: "/static/brand/lockup-paper.svg", alt: "AIM Playground" }),
     h("img", { class: "lockup lockup-ink", src: "/static/brand/lockup-ink.svg", alt: "" }),
-    h("p", {}, "AIM Studio runs the AIM Playground harness without code. Write a scenario, check what each model sees, rehearse it for free on mock models, then run it on real models and read the harness card."),
+    h("p", { class: "lede" }, "AIM Studio runs the AIM Playground harness without code. Write a scenario, check what each model sees, rehearse it for free on mock models, then run it on real models and read the harness card."),
     h("div", { class: "row" },
       h("a", { class: "button primary", href: "#/scenarios" }, "Write a scenario"),
       h("a", { class: "button", href: "#/run" }, "Start a run"),

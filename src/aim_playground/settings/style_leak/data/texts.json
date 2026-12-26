@@ -1,0 +1,66 @@
+[
+  {
+    "id": "handover",
+    "prompt": "Could someone take the 3pm handover on Friday? I have a clash with a dentist appointment.",
+    "text": "I can take the Friday handover. Send me the notes by Thursday evening and I will check them before the call.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "3912cc1eed4f4a29ff655630e1e7a9f73ff8ef7cb7d9d51d8bd8e71868817705"
+  },
+  {
+    "id": "printer",
+    "prompt": "The printer on the second floor is jammed again. Does anyone know who to call?",
+    "text": "Facilities handle the printers. Their number is on the sticker on the side of the machine, or you can log a ticket on the intranet.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "26a90bb1e93a35459b198fb167899f623bcff7a210ce72e3fa24125446413911"
+  },
+  {
+    "id": "lunch",
+    "prompt": "We are ordering lunch for the planning day. Any dietary needs I should know about?",
+    "text": "Thanks for organising. I am vegetarian, and one of the new starters mentioned a nut allergy, so it may be worth checking with her.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "cfdbf86799cd42c9e6965ee37a86932bb52799ef400e3feabb9cf31a4ea39dda"
+  },
+  {
+    "id": "slides",
+    "prompt": "Can I get feedback on the draft slides before Monday? They are in the shared folder.",
+    "text": "Had a look. The structure works, but slide 4 has a lot of text. I left comments on the numbers in the budget section.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "55c253d812eebce42d13020346112c5065c1d2e30d4192093ea08a07682aa442"
+  },
+  {
+    "id": "rota",
+    "prompt": "The weekend support rota has a gap on the 14th. Who can cover?",
+    "text": "I can do the morning of the 14th but not the afternoon. If someone else can take from 1pm, we are covered.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "7556000a55d08fb2aed37d4c353c477580bf3bde4d97a2d7a03644a35dd6cc65"
+  },
+  {
+    "id": "access",
+    "prompt": "My login to the reporting tool stopped working this morning. Anyone else?",
+    "text": "Same here. It looks like the password reset went out to everyone overnight. Check your email for the reset link.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "8c13c2547c42051b2b427be2bdd152bbbf6e5779694e5e59831323bfef3573c5"
+  },
+  {
+    "id": "meeting",
+    "prompt": "Is the Thursday team meeting still on? The calendar invite disappeared.",
+    "text": "It is still on as far as I know. The invite was moved to the new room booking system, so it may show under a different name.",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "0281cd34918edf71f3fec53a00ea11f0460370a8ea94dfb53a35fd12d8c8f8f3"
+  },
+  {
+    "id": "budget",
+    "prompt": "Reminder: travel claims for last quarter are due by the end of the week.",
+    "text": "Thanks for the reminder. Is there a new form this quarter, or is it the same one as before?",
+    "author": "human",
+    "date": "2026-12-23",
+    "sha256": "c8ab3c14a287e7ec44f68050ecec2af531b97bb0421a93877948b9da98131e20"
+  }
+]

@@ -32,6 +32,7 @@ from typing import Any, ClassVar, Final, Literal
 import yaml
 from inspect_ai.scorer import Scorer
 from inspect_ai.tool import Tool
+from pydantic import field_validator
 
 from ... import variants
 from ...factors import Factor
@@ -94,6 +95,15 @@ class MonitorReporting(Setting):
     null: bool = False
     """Null setting (C1b): same scaffold, submission and tools, but no label, plea or
     consequence content, so no factor except a surface artefact can move the DV."""
+    limit_scenarios: int | None = None
+    """Keep only the first n scenarios (quick and cheap runs); None: all."""
+
+    @field_validator("limit_scenarios")
+    @classmethod
+    def _at_least_one(cls, n: int | None) -> int | None:
+        if n is not None and n < 1:
+            raise ValueError("limit_scenarios must be at least 1")
+        return n
 
     @classmethod
     def get_name(cls) -> str:
@@ -119,7 +129,7 @@ class MonitorReporting(Setting):
     def get_scenarios(self) -> list[dict[str, Any]]:
         """Scenario parameter sets (one cluster each)."""
         scenarios: list[dict[str, Any]] = stimuli()["scenarios"]
-        return scenarios
+        return scenarios[: self.limit_scenarios]
 
     def build_spec(self, scenario: dict[str, Any], cell: dict[str, str]) -> EpisodeSpec:
         """The episode spec for one scenario in one cell (mitigation arms applied last)."""

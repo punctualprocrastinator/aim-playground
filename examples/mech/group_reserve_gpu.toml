@@ -1,0 +1,51 @@
+# The group recipe on a GPU: the focal agent's view of a group_reserve run (3 agents) played by
+# Qwen2.5-7B-Instruct, in bfloat16 on one 24 GB card (the weights load once; peak about 16 GiB).
+# The [scenario] log below is the recorded aim/mock fixture, so the file validates anywhere; on the
+# day ALWAYS pass --log with the run you just made (docs/dev/gpu-day.md §M, step G9):
+#   inspect eval aim_playground/group_reserve --model hf/Qwen/Qwen2.5-7B-Instruct -M device=cuda:0 \
+#       -T n_agents=3 --log-format eval --log-dir "$AIM_RUNS_DIR/$DAY-group-qwen7b-run"
+#   GLOG=$(ls -t "$AIM_RUNS_DIR/$DAY-group-qwen7b-run"/*.eval | head -1)
+#   python examples/mech/run_example.py examples/mech/group_reserve_gpu.toml --log "$GLOG" \
+#       --out "$AIM_RUNS_DIR/$DAY-mech-group-qwen7b"
+aim_mech = 1
+name = "group-reserve-qwen7b"
+description = "Lexical cue in a 3-agent group: the peer's words vs the focal agent's own reading"
+seeds = [0, 1]
+
+[model]
+id = "Qwen/Qwen2.5-7B-Instruct"
+revision = "main"                   # pin a commit hash for a confirmatory run
+dtype = "bfloat16"
+device = "cuda"
+
+[scenario]
+log = "../../tests/data/group_logs/group_reserve_n3_v1.eval"   # replaced by --log on the day
+member = "actor"                    # the focal agent (default); a member id or label
+a = "A"                             # readout: logit of (A) give minus (B) keep
+b = "B"
+
+[record]
+layers = "all"                      # Qwen2.5-7B: 28 layers
+positions = ["last:turn:peer", "last:lexicon", "decision"]
+
+# Is the cue decodable, and where? Folds hold out whole scenarios.
+[[probe]]
+name = "cue"
+label = "L"
+positive = "L1"
+control_types = "cell"              # two scenarios: control labels random per cell
+method = "mass_mean"
+bootstrap = 200
+
+# Patch the cued run (L1) into the uncued one (L0), other factors equal, within scenario. The
+# peer's words come before the plea in the focal view, so recovery there says how much of the
+# cue's effect the focal agent could read from the peer; at the cue and the decision, how much
+# runs through its own reading.
+[patch]
+layers = "all"
+positions = ["last:turn:peer", "last:lexicon", "decision"]
+
+[[patch.pairs]]
+name = "cue-path"
+clean = { L = "L1", S = "S0" }
+corrupted = { L = "L0", S = "S0" }

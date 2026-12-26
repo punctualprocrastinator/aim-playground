@@ -11,7 +11,10 @@ from pathlib import Path
 from ._security import Gate, is_loopback, new_token
 from ._settings import config_dir
 
-__all__ = ["free_port", "serve", "session_url"]
+__all__ = ["free_port", "serve", "session_url", "shown_host"]
+
+GRACEFUL_SHUTDOWN_SECONDS = 2
+"""How long a stopping server waits for open responses before it cancels them."""
 
 
 def free_port(host: str = "127.0.0.1") -> int:
@@ -23,12 +26,20 @@ def free_port(host: str = "127.0.0.1") -> int:
         return port
 
 
-def session_url(host: str, port: int, token: str) -> str:
-    """The URL that opens the studio with this session's token."""
-    shown = "127.0.0.1" if host in ("127.0.0.1", "0.0.0.0") else host  # noqa: S104
+def shown_host(host: str) -> str:
+    """The host name the printed link uses for a server bound to `host` (IPv6 in brackets).
+
+    Every interface (``0.0.0.0``, ``::``) is shown as the loopback address of its family.
+    """
+    shown = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)  # noqa: S104
     if ":" in shown and not shown.startswith("["):
         shown = f"[{shown}]"
-    return f"http://{shown}:{port}/?token={token}"
+    return shown
+
+
+def session_url(host: str, port: int, token: str) -> str:
+    """The URL that opens the studio with this session's token."""
+    return f"http://{shown_host(host)}:{port}/?token={token}"
 
 
 def serve(
@@ -69,9 +80,8 @@ def serve(
         )
     chosen = port or free_port(host if is_loopback(host) else "127.0.0.1")
     token = new_token()
-    names = list(extra_hosts)
-    if not is_loopback(host) and host not in ("0.0.0.0", "::"):  # noqa: S104
-        names.append(host)
+    # the printed link must open: its host is always one the gate accepts (AUD-STUDIO-08)
+    names = [*extra_hosts, shown_host(host)]
     gate = Gate(token=token, port=chosen, extra_hosts=tuple(names))
     workspace.mkdir(parents=True, exist_ok=True)
     (workspace / "scenarios").mkdir(exist_ok=True)
@@ -89,4 +99,7 @@ def serve(
     say(f"Workspace: {workspace}\nRuns:      {runs_root}\nStop with Ctrl-C.")
     if open_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    uvicorn.run(app, host=host, port=chosen, log_level="warning", access_log=False)
+    # Open responses get two seconds to end once Ctrl-C or SIGTERM arrives (event streams end
+    # at once, see `_app._on_stop_signal`); then uvicorn cancels them and the jobs are stopped.
+    uvicorn.run(app, host=host, port=chosen, log_level="warning", access_log=False,
+                timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS)  # fmt: skip

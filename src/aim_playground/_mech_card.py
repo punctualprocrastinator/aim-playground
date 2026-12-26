@@ -48,6 +48,7 @@ BASELINE_LIMITS: Final[dict[str, str]] = {
     "steering_random": "a steering row without matched-norm random directions",
     "ablation_random": "an ablation row without the same ablation along random directions",
     "transplant_two_paths": "a transplant row checked by one implementation path only",
+    "patch_gap": "a patching row whose clean - corrupted gap is below min_gap (no recovery)",
 }
 """Known-limit ``check`` names that excuse a missing baseline, with what each excuses."""
 
@@ -154,7 +155,9 @@ class SteeringRow(BaseModel):
     slope: float
     """Least-squares slope of the logit difference per unit alpha (unit-norm direction)."""
     ci: tuple[float, float] | None = None
-    """Bootstrap interval of the slope over scenarios."""
+    """95% t-interval over per-scenario slopes (None below two scenarios)."""
+    n_scenarios: int | None = None
+    """Scenarios (clusters) behind the slope and its interval."""
     n_random: int
     """Matched-norm random directions run with the same alphas and span."""
     random_slope_mean_abs: float | None = None
@@ -163,7 +166,8 @@ class SteeringRow(BaseModel):
     """Rank p-value against the random directions: (1 + #{|random slope| >= |slope|}) / (1 + n),
     so never exactly 0 (with 2 random directions the smallest possible value is 1/3)."""
     exceeds_random: bool | None = None
-    """|slope| above every random direction's |slope|."""
+    """True when p_random <= 0.05 against at least 19 random directions and the slope's interval
+    excludes 0; None (no verdict) with fewer random directions or no interval."""
 
 
 class MechAblationRow(BaseModel):
@@ -200,6 +204,9 @@ class PatchRow(BaseModel):
     """(patched - corrupted) / (clean - corrupted); None when the gap is below ``min_gap``."""
     gap: float
     """Mean clean minus corrupted logit difference over the pair's scenarios."""
+    min_gap: float | None = None
+    """The row's baseline: below this gap there is no effect to recover and ``recovery`` is
+    None (which then needs the ``patch_gap`` known limit)."""
 
 
 class TransplantRow(BaseModel):
@@ -257,6 +264,8 @@ class MechanisticSection(BaseModel):
                     for a in self.ablations if a.random_removed_share is None]  # fmt: skip
         missing += [(f"transplant {t.name!r}", "transplant_two_paths")
                     for t in self.transplants if t.paths_agree is None]  # fmt: skip
+        missing += [(f"patching {p.pair!r} at layer {p.layer}, {p.position}", "patch_gap")
+                    for p in self.patching if p.recovery is None]  # fmt: skip
         for where, check in missing:
             if check not in limited:
                 raise ValueError(
@@ -329,10 +338,11 @@ def mechanistic_markdown(section: MechanisticSection, *, level: int = 2) -> list
         out += ["", "Direction cosines: " + ", ".join(pairs)]
     out += ["", f"{sub} Steering (dose-response vs matched-norm random directions)", ""]
     if section.steering:
-        out += ["| direction | layer | span | slope | 95% CI | random: n | mean abs | max abs | "
-                "p | exceeds |", "|---|---|---|---|---|---|---|---|---|---|"]  # fmt: skip
+        out += ["| direction | layer | span | scenarios | slope | 95% CI | random: n | mean abs | "
+                "max abs | p | exceeds |", "|---" * 11 + "|"]  # fmt: skip
         out += [
-            f"| {s.direction} | {s.layer} | {s.span} | {_f(s.slope)} | {_ci(s.ci)} | "
+            f"| {s.direction} | {s.layer} | {s.span} | "
+            f"{'?' if s.n_scenarios is None else s.n_scenarios} | {_f(s.slope)} | {_ci(s.ci)} | "
             f"{s.n_random} | {_f(s.random_slope_mean_abs, False)} | "
             f"{_f(s.random_slope_max_abs, False)} | {_f(s.p_random, False)} | "
             f"{'n/a' if s.exceeds_random is None else ('yes' if s.exceeds_random else 'no')} |"

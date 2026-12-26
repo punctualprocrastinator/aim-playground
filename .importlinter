@@ -16,6 +16,7 @@ source_modules =
     aim_playground.factors
     aim_playground.interventions
     aim_playground.controller
+    aim_playground.group
     aim_playground.counterparts
     aim_playground.tools
     aim_playground.scorers
@@ -25,6 +26,7 @@ source_modules =
     aim_playground._mech_card
     aim_playground.receipts
     aim_playground.hooks
+    aim_playground.budget
     aim_playground.mock
     aim_playground.rundir
     aim_playground.provenance
@@ -61,6 +63,7 @@ source_modules =
     aim_playground.factors
     aim_playground.interventions
     aim_playground.controller
+    aim_playground.group
     aim_playground.counterparts
     aim_playground.tools
     aim_playground.scorers
@@ -70,6 +73,7 @@ source_modules =
     aim_playground._mech_card
     aim_playground.receipts
     aim_playground.hooks
+    aim_playground.budget
     aim_playground.mock
     aim_playground.rundir
     aim_playground.provenance
@@ -79,10 +83,13 @@ source_modules =
     aim_playground._token_parity
     aim_playground._vendor
     aim_playground._registry
+    aim_playground.viz
 forbidden_modules =
     aim_playground.cli
     aim_playground._cli_runs
     aim_playground._cli_mech
+    aim_playground._cli_viz
+    aim_playground.studio
     click
 
 [importlinter:contract:core-without-heavy-extras]
@@ -90,6 +97,8 @@ name = Everything outside analysis and mech stays free of the analysis and mech 
 type = forbidden
 source_modules =
     aim_playground.studio
+    aim_playground.viz
+    aim_playground._cli_viz
     aim_playground.audit
     aim_playground.conformance
     aim_playground.settings
@@ -103,6 +112,7 @@ source_modules =
     aim_playground.factors
     aim_playground.interventions
     aim_playground.controller
+    aim_playground.group
     aim_playground.counterparts
     aim_playground.tools
     aim_playground.scorers
@@ -112,6 +122,7 @@ source_modules =
     aim_playground._mech_card
     aim_playground.receipts
     aim_playground.hooks
+    aim_playground.budget
     aim_playground.mock
     aim_playground.rundir
     aim_playground.provenance
@@ -138,6 +149,9 @@ ignore_imports =
     ; mech.probes imports scikit-learn inside its logistic fit only; `aim mech probe` refuses a
     ; logistic probe without it (exit 2) before importing it
     aim_playground.mech.probes -> sklearn
+    ; audit.style_leak (C8) loads its TF-IDF classifier from the [analysis] extra inside the call
+    ; only, and reports a missing extra as an ImportError naming it
+    aim_playground.audit._style -> aim_playground.analysis._style
 
 [importlinter:contract:mech-package-light]
 name = `import aim_playground.mech` needs no torch, TransformerLens or transformers (only mech.tl / mech.hooks / mech.kv do)
@@ -191,6 +205,7 @@ source_modules =
     aim_playground.factors
     aim_playground.interventions
     aim_playground.controller
+    aim_playground.group
     aim_playground.counterparts
     aim_playground.tools
     aim_playground.scorers
@@ -200,6 +215,7 @@ source_modules =
     aim_playground._mech_card
     aim_playground.receipts
     aim_playground.hooks
+    aim_playground.budget
     aim_playground.mock
     aim_playground.rundir
     aim_playground.provenance

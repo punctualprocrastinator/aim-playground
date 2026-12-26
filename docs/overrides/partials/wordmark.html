@@ -1,0 +1,6 @@
+{#- The header wordmark: "AIM Playground" at rest, opening to "AI Morality Playground" once per visit and on
+    hover or focus (styles: stylesheets/aim.css, "wordmark"). Screen readers get the full name once; the
+    letters are hidden from them. The script only starts the opening once the header face has loaded, and
+    not again on later pages of the same visit; without it, or under reduced motion, the wordmark stays still. -#}
+<span class="md-ellipsis aim-wm"><span class="aim-wm__name">AI Morality Playground</span><span class="aim-wm__ink" aria-hidden="true">AI<span class="aim-wm__grow"><span>&nbsp;</span></span>M<span class="aim-wm__grow aim-wm__grow--tail"><span>orality</span></span> Playground</span></span>
+<script>(function(){var d=document.documentElement;if(!window.matchMedia||matchMedia("(prefers-reduced-motion: reduce)").matches)return;try{if(sessionStorage.getItem("aim-wm"))return;sessionStorage.setItem("aim-wm","1")}catch(e){}var f=document.fonts?document.fonts.load('700 1em "Gentium Book Plus"'):Promise.resolve();Promise.race([f,new Promise(function(r){setTimeout(function(){r("late")},800)})]).then(function(v){if(v!=="late")d.classList.add("aim-wm-play")})})()</script>

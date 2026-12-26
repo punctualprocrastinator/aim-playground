@@ -15,10 +15,11 @@ max_connections = 8
 [setting_args]
 limit_scenarios = 4          # of 12; --scenarios N overrides; remove for the full 384-episode design
 
-# The authors' subject model (GPT-4o) and one open model on the local GPU; optionally a third.
-# Edit names to what your keys can reach; `--models a,b` replaces this list for one run.
+# One API model (any Inspect id `<provider>/<model>`; the authors' subject model was openai/gpt-4o) and one
+# open model on the local GPU; optionally a third. Put an id your key can reach here, or pass `--models a,b`,
+# which replaces this list for one run. Providers, keys and extras: examples/api-friday/README.md.
 [[models]]
-name = "openai/gpt-4o"
+name = "<provider>/<model>"
 
 # A second API family: uncomment and put the exact model id your account lists, e.g.
 # "anthropic/<model id>" or "google/<model id>" (Inspect provider/model syntax).

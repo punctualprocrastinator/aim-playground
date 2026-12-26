@@ -95,11 +95,14 @@ jobs:
       # the clone's tests against the installed wheel. The artefacts it leaves in dist/ are the ones published.
       - run: $NOX -s release-check -- "$GITHUB_SHA"
       - name: the installed wheel's `aim --version` reports the tag
+        env:
+          # through the environment, never expanded inside the script (AUD-REV-007)
+          EXPECTED_VERSION: ${{ needs.gate.outputs.version }}
         run: |
           uv venv --quiet "$RUNNER_TEMP/smoke"
           uv pip install --quiet --python "$RUNNER_TEMP/smoke" dist/*.whl
           "$RUNNER_TEMP/smoke/bin/aim" --version | tee "$RUNNER_TEMP/version.txt"
-          grep -q "${{ needs.gate.outputs.version }}" "$RUNNER_TEMP/version.txt"
+          grep -q -- "$EXPECTED_VERSION" "$RUNNER_TEMP/version.txt"
       - name: "`pip install --pre` of the wheel still starts (pre-release dependencies; 0.1.0a1 broke on httpx 1.0.dev)"
         run: |
           uv venv --quiet "$RUNNER_TEMP/pre"

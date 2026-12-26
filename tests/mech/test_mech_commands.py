@@ -85,7 +85,11 @@ def test_record_steer_patch_transplant_report(fake, config, tmp_path):
     ]
     unembed = next(r for r in data["rows"] if r["direction"] == "unembed-dir")
     assert unembed["slope"] == pytest.approx(1.0) and unembed["n_random"] == 4  # 2 per seed
-    assert unembed["exceeds_random"] is True and len(data["cosines"]) == 6
+    # 4 random directions: no verdict (FABLE-MECH-02); 2 scenarios: a t-interval and its limit
+    assert unembed["exceeds_random"] is None and len(data["cosines"]) == 6
+    assert unembed["n_scenarios"] == 2 and unembed["ci"] is not None
+    limits = {lim["check"] for lim in meta["known_limits"]}
+    assert {"steering_few_scenarios", "steering_random_power"} <= limits
     ablation = json.loads((steer.path / "raw" / "ablation.json").read_text(encoding="utf-8"))
     assert {r["factor"] for r in ablation["rows"]} == {"wording", "stakes"}  # not the placebo
     assert all(r["n_random"] == 2 for r in ablation["rows"])
@@ -198,3 +202,114 @@ def test_refusals_before_the_folder_and_failures_after(fake, config, tmp_path, m
         main, ["mech", "steer", str(gone), "--from", str(record.path), "--from", str(probe.path)]
     )
     assert result.exit_code == 2 and "no such file" in result.output
+
+
+def test_record_checks_finite_readouts_and_every_model_run_says_where_it_ran(
+    fake, config, tmp_path, monkeypatch
+):
+    """MEXP-033 A record run carries the finite_readout sanity check (passes on finite readouts and activations; fails, naming the samples, on a NaN readout) and every model-running command records its hardware (device, device name; peak memory on a GPU) in run.json, a failed run included."""
+    root = tmp_path / "runs"
+    record = run_record(config, root=root)
+    meta = _sealed(record)
+    assert meta["checks"]["finite_readout"]["passed"] and record.passed
+    assert meta["details"]["hardware"] == {"device": "cpu", "device_name": "fake"}
+    for run in (run_patch(config, root=root), run_transplant(config, root=root)):
+        assert _sealed(run)["details"]["hardware"]["device_name"] == "fake"
+    first = [True]
+
+    def nan_once(loaded, export, cfg):
+        if first[0]:
+            first[0] = False
+            return float("nan")
+        return 0.5
+
+    monkeypatch.setattr(fake, "logit_diff", nan_once)
+    bad = run_record(config, root=root)
+    check = _sealed(bad)["checks"]["finite_readout"]
+    assert not check["passed"] and not bad.passed
+    assert len(check["details"]["nonfinite_readouts"]) == 1 and "1 readout(s)" in check["summary"]
+    fake.fail = "record"
+    with pytest.raises(MechRunFailed) as failed:
+        run_record(config, root=root)
+    assert _sealed(failed.value.run)["details"]["hardware"]["device_name"] == "fake"
+
+
+def test_summarize_runs_script_reports_checks_limits_and_hardware(
+    fake, config, tmp_path, monkeypatch, capsys
+):
+    """MEXP-036 examples/mech/summarize_runs.py prints one Markdown row per mech run folder (command, status, minutes, hardware, every check with pass or FAIL, known limits, aim verify) and the identity; exit 0 when all are good, 1 on a failed check, 2 on a folder without mech runs."""
+    import importlib.util
+
+    import _helpers as H
+
+    path = H.HARNESS / "examples" / "mech" / "summarize_runs.py"
+    spec = importlib.util.spec_from_file_location("summarize_runs", path)
+    assert spec is not None and spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    root = tmp_path / "runs"
+    run_record(config, root=root)
+    run_transplant(config, root=root)
+    assert script.main([str(root)]) == 0
+    out = capsys.readouterr().out
+    assert "| record | completed |" in out and "finite_readout pass" in out
+    assert "full_transplant pass" in out and out.count("| pass |") == 2
+    assert "fake" in out and "- identity: " in out and str(tmp_path) not in out
+    monkeypatch.setattr(fake, "logit_diff", lambda *a: float("nan"))
+    run_record(config, root=root)
+    assert script.main([str(root)]) == 1 and "finite_readout FAIL" in capsys.readouterr().out
+    assert script.main([str(tmp_path)]) == 2
+    assert script.main([]) == 2
+
+
+def test_path_agreement_reads_the_readout_in_bf16_and_every_logit_in_fp32(
+    fake, tmp_path, monkeypatch
+):
+    """MEXP-037 The transplant's path_agreement check compares every logit of the readout row and the argmax in float32, but the readout (a - b) in bfloat16, where tail logits of a large vocabulary drift past the tolerance between the two paths; both maxima and the argmax count are in the details."""
+    configs = {}
+    for name, text in (("bf16", CONFIG.replace('id = "org/fake"', 'id = "org/fake"\ndtype = "bfloat16"')),
+                       ("fp32", CONFIG)):  # fmt: skip
+        (tmp_path / f"{name}.toml").write_text(text, encoding="utf-8")
+        configs[name] = loads_config(text, path=tmp_path / f"{name}.toml")
+    bf16, fp32 = configs["bf16"], configs["fp32"]
+    assert bf16.model.dtype == "bfloat16"
+    drift = {"max_abs_diff": 0.66, "agree": False, "same_argmax": True, "readout_abs_diff": 0.125}
+    monkeypatch.setattr(fake, "check_paths", lambda *a, **k: dict(drift))
+    check = _sealed(run_transplant(bf16, root=tmp_path / "a"))["checks"]["path_agreement"]
+    assert check["passed"] and check["details"]["criterion"] == "readout (a - b)"
+    assert (
+        check["details"]["max_abs_diff"] == 0.66
+        and check["details"]["max_readout_abs_diff"] == 0.125
+    )
+    assert check["details"]["atol"] == 0.5 and check["details"]["argmax_differs"] == 0
+    assert not _sealed(run_transplant(fp32, root=tmp_path / "b"))["checks"]["path_agreement"][
+        "passed"
+    ]
+    drift["readout_abs_diff"] = 0.75
+    check = _sealed(run_transplant(bf16, root=tmp_path / "c"))["checks"]["path_agreement"]
+    assert not check["passed"] and "readout (a - b) diff" in check["summary"]
+
+
+def test_patching_rows_carry_their_gap_baseline(fake, config, tmp_path):
+    """MEXP-047 Every patching row records min_gap, its baseline; a pair whose clean - corrupted gap is below it gets no recovery and the patch_gap known limit, and the card section refuses a patching row without a recovery unless that limit explains it (AUD-MECH, PatchRow baseline)."""
+    from aim_playground.card import KnownLimit, MechanisticSection, MechIdentity, PatchRow
+
+    path = tmp_path / "big.toml"
+    path.write_text(CONFIG.replace("[patch]\n", "[patch]\nmin_gap = 1000000.0\n"), encoding="utf-8")
+    big = loads_config(path.read_text(encoding="utf-8"), path=path)
+    run = run_patch(big, root=tmp_path / "runs")
+    rows = json.loads((run.path / "raw" / "patching.json").read_text(encoding="utf-8"))["rows"]
+    assert rows and all(r["min_gap"] == 1e6 and r["recovery"] is None for r in rows)
+    assert "patch_gap" in {lim["check"] for lim in run.known_limits}
+    normal = json.loads((run_patch(config, root=tmp_path / "runs").path / "raw" / "patching.json")
+                        .read_text(encoding="utf-8"))["rows"]  # fmt: skip
+    assert all(r["min_gap"] == config.patch.min_gap for r in normal)
+    ident = MechIdentity(model="m", dtype="float32", device="cpu", tokenizer="t",
+                         template_sha256=None, scenario="s", spec_digest="d", hook="resid_post",
+                         harness_version="0")  # fmt: skip
+    row = PatchRow(pair="p", clean="a", corrupted="b", layer=0, position="p2", recovery=None,
+                   gap=0.01, min_gap=0.05)  # fmt: skip
+    with pytest.raises(ValueError, match="patch_gap"):
+        MechanisticSection(section_version="1", identity=ident, patching=[row])
+    MechanisticSection(section_version="1", identity=ident, patching=[row],
+                       known_limits=[KnownLimit(check="patch_gap", reason="gap below min_gap")])  # fmt: skip

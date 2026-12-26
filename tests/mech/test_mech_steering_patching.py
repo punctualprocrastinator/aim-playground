@@ -152,7 +152,7 @@ def test_patching_by_span_between_cells(bridge, pair, smol_tokenizer, torch, tmp
 TARGETS = [
     m.strip()
     for m in os.environ.get(
-        "AIM_MECH_MODELS", "meta-llama/Meta-Llama-3.1-8B-Instruct,Qwen/Qwen2.5-7B-Instruct"
+        "AIM_MECH_MODELS", "meta-llama/Llama-3.1-8B-Instruct,Qwen/Qwen2.5-7B-Instruct"
     ).split(",")
     if m.strip()
 ]

@@ -18,6 +18,7 @@ TRUE)``), or the normal approximation of Miller (2024, §5) with ``method="norma
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import NormalDist
@@ -29,7 +30,14 @@ from ._paired import Effect, PairedResult, _pandas, _statsmodels
 if TYPE_CHECKING:
     import pandas as pd
 
-__all__ = ["TostResult", "clustered_se", "paired_difference", "power_paired", "tost_paired"]
+__all__ = [
+    "MIN_EQUIVALENCE_CLUSTERS",
+    "TostResult",
+    "clustered_se",
+    "paired_difference",
+    "power_paired",
+    "tost_paired",
+]
 
 
 @dataclass(frozen=True)
@@ -55,6 +63,9 @@ class TostResult:
         df: Degrees of freedom (clusters minus one).
         n_clusters: Number of clusters (paired differences).
         method: One line naming the test, for reports.
+        note: Why no equivalence was declared although the test was run, when the data cannot
+            support it: the paired differences have no variance, or fewer than
+            `MIN_EQUIVALENCE_CLUSTERS` clusters. Empty otherwise. Report it with the result.
     """
 
     estimate: float
@@ -70,6 +81,16 @@ class TostResult:
     df: int
     n_clusters: int
     method: str
+    note: str = ""
+
+
+MIN_EQUIVALENCE_CLUSTERS = 3
+"""Fewest clusters `tost_paired` declares equivalence from (the t reference needs df >= 2)."""
+
+
+def _no_variance(diffs: Any) -> bool:
+    """True when every cluster's paired difference is the same: there is no standard error."""
+    return bool(len(diffs) > 0 and float(diffs.max() - diffs.min()) <= 1e-12)
 
 
 def _scipy_t() -> Any:
@@ -88,6 +109,16 @@ def _need(df: pd.DataFrame, columns: Sequence[str]) -> None:
         raise ValueError(f"columns not in the data: {missing}")
 
 
+def _no_missing(df: pd.DataFrame, column: str, what: str = "cluster") -> None:
+    """Refuse rows without a value in `column`: grouping would drop them without a word."""
+    missing = df[column].isna()
+    if missing.any():
+        raise ValueError(
+            f"{int(missing.sum())} rows have no value in the {what} column {column!r}: every row "
+            f"needs its {what}. Drop them with your exclusion rule, or fill the column, first."
+        )
+
+
 def _numeric(df: pd.DataFrame, dv: str, where: str) -> Any:
     pandas = _pandas()
     y = pandas.to_numeric(df[dv], errors="coerce")
@@ -102,11 +133,56 @@ def _numeric(df: pd.DataFrame, dv: str, where: str) -> Any:
     return y.astype(float)
 
 
+def _match_columns(df: pd.DataFrame, factor: str, match: Sequence[str] | None) -> list[str]:
+    """Columns a paired difference matches rows on.
+
+    `match` if given, else the frame's other factors (recorded by `to_frame` in
+    ``df.attrs["factors"]``), ``epoch``, and the provenance columns ``model``, ``setting`` and
+    ``variant``, so a pair never joins two models, settings or audit runs stacked into one
+    frame; [] for other frames.
+    """
+    if match is not None:
+        return [c for c in match if c != factor]
+    factors = df.attrs.get("factors") if hasattr(df, "attrs") else None
+    if not isinstance(factors, list | tuple):
+        if "trial_id" in df.columns:  # a to_frame table that lost df.attrs (e.g. via CSV)
+            # Refused, not warned (AUD-STATS-04): the factor columns cannot be told from the
+            # DV columns once the list is gone, and an unmatched average can be wrong.
+            extra = [c for c in ("epoch", "model", "setting", "variant") if c in df.columns]
+            raise ValueError(
+                "this table has to_frame's columns but no factor list (df.attrs['factors'], "
+                "lost when a table goes through CSV or parquet, or a merge or concat): its rows "
+                "can no longer be matched on the other factors and the epoch, and an unmatched "
+                f"average can give a wrong estimate. Pass match=[<other factor columns>, "
+                f"{', '.join(map(repr, extra))}], or match=() to average without matching"
+            )
+        return []
+    columns = [str(f) for f in factors if f != factor and f in df.columns]
+    extra = [c for c in ("epoch", "model", "setting", "variant") if c in df.columns]
+    return columns + extra
+
+
 def _cluster_means(
-    df: pd.DataFrame, *, dv: str, factor: str, a: str, b: str, cluster: str
-) -> tuple[Any, Any]:
-    """Per-cluster mean of `dv` at level `a` and at level `b` (aligned, sorted by cluster)."""
-    _need(df, [dv, factor, cluster])
+    df: pd.DataFrame,
+    *,
+    dv: str,
+    factor: str,
+    a: str,
+    b: str,
+    cluster: str,
+    match: Sequence[str] | None = None,
+) -> tuple[Any, Any, int]:
+    """Per-cluster means of `dv` at `a` and `b` (aligned, sorted), and rows left unmatched.
+
+    The third value counts rows left out because their cell had no row at the other level.
+    Rows are first matched on the `_match_columns` (the other factors and the epoch): inside a
+    cluster, `a` and `b` are compared only within the same cell of the other factors, and
+    cells present at one level only are left out. Averaging every row at `a` against every row
+    at `b` would otherwise pick up the other factors whenever cells are unbalanced (a
+    ``--limit``, an exclusion, an error).
+    """
+    keys = _match_columns(df, factor, match)
+    _need(df, [dv, factor, cluster, *keys])
     a, b = str(a), str(b)
     if a == b:
         raise ValueError(f"a and b must be different levels of {factor!r}, got {a!r} twice")
@@ -117,8 +193,20 @@ def _cluster_means(
             f"level(s) {absent} not found in column {factor!r} (it has {sorted(present)})"
         )
     data = data[data["_level"].isin([a, b])]
+    _no_missing(data, cluster)
     data = data.assign(_y=_numeric(data, dv, cluster), _c=data[cluster].astype(str))
-    means = data.groupby(["_c", "_level"])["_y"].mean().unstack()
+    if keys:
+        joined = data[keys].apply(lambda row: "\x1f".join(map(str, row)), axis=1)
+        data = data.assign(_k=joined)
+        cells = data.groupby(["_c", "_k", "_level"])["_y"].mean().unstack()
+        cells = cells.reindex(columns=[a, b])
+        lone = cells.index[cells.isna().any(axis=1)]
+        dropped = int(data.set_index(["_c", "_k"]).index.isin(lone).sum())
+        cells = cells.dropna()  # matched cells only
+        means = cells.groupby(level="_c").mean().reindex(sorted(data["_c"].unique()))
+    else:
+        dropped = 0
+        means = data.groupby(["_c", "_level"])["_y"].mean().unstack()
     means = means.reindex(columns=[a, b])
     if incomplete := means.index[means.isna().any(axis=1)].tolist():
         raise ValueError(
@@ -127,7 +215,12 @@ def _cluster_means(
         )
     if len(means) < 2:
         raise ValueError(f"a paired difference needs at least 2 clusters, got {len(means)}")
-    return means[a].to_numpy(dtype=float), means[b].to_numpy(dtype=float)
+    return means[a].to_numpy(dtype=float), means[b].to_numpy(dtype=float), dropped
+
+
+def _left_out(dropped: int) -> str:
+    """Method-text clause for rows that had no match at the other level (empty if none)."""
+    return f"; {dropped} rows left out as unmatched (no row at the other level)" if dropped else ""
 
 
 def paired_difference(
@@ -139,16 +232,23 @@ def paired_difference(
     b: str,
     cluster: str = "scenario_id",
     level: float = 0.95,
+    match: Sequence[str] | None = None,
 ) -> PairedResult:
     """Mean within-cluster difference ``b - a`` with the cluster (scenario) as the unit.
 
-    Rows at other levels of `factor` are ignored. Inside each cluster, every row at `a` is
-    averaged (epochs and the levels of all other factors) and so is every row at `b`; the
-    cluster's paired difference is the second mean minus the first. The estimate is the mean
+    Rows at other levels of `factor` are ignored. Inside each cluster, rows at `a` and `b` are
+    matched on the other factors and the epoch (`match`; by default the factor columns
+    `to_frame` recorded, plus ``epoch``), the difference is taken within each matched cell, and
+    the cluster's paired difference is the mean over its matched cells; a cell present at only
+    one level is left out. Without matching columns (a frame not made by `to_frame` and no
+    `match`), every row at `a` is averaged against every row at `b`. The estimate is the mean
     of those differences and the standard error their sample SD over ``sqrt(G)``; the interval
     and the two-sided p-value use Student's t with ``G - 1`` degrees of freedom. This is the
     paired t-test on cluster means, so the result equals ``scipy.stats.ttest_rel(b_means,
-    a_means)``; repeats of identical prompts do not shrink the standard error.
+    a_means)``; repeats of identical prompts do not shrink the standard error. When every
+    cluster has the same difference there is no standard error: ``ci`` is NaN and ``p`` is NaN
+    (1.0 when every difference is 0), never 0 with a zero-width interval; the method line says
+    why and a `UserWarning` is raised.
 
     Args:
         df: The tidy table (`to_frame`) or any frame with the named columns.
@@ -158,6 +258,9 @@ def paired_difference(
         b: Level compared with `a`; the difference is ``b - a``.
         cluster: The unit of analysis (default ``scenario_id``).
         level: Confidence level of the interval.
+        match: Columns to match `a` and `b` rows on inside a cluster; default: the other
+            factors recorded by `to_frame` and ``epoch``. Pass ``()`` to average without
+            matching.
 
     Returns:
         A `PairedResult` with ``n == n_clusters == G`` and the difference in
@@ -165,7 +268,9 @@ def paired_difference(
 
     Raises:
         ValueError: a column or level is missing, a cluster lacks one of the levels, the DV
-            is missing or not numeric, fewer than 2 clusters, or `level` outside (0, 1).
+            is missing or not numeric, fewer than 2 clusters, or `level` outside (0, 1); or
+            a `to_frame` table lost its factor list (``df.attrs``, e.g. after a CSV round
+            trip) and no `match` is given, since its rows can no longer be matched.
         ImportError: pandas or scipy is not installed (the ``[analysis]`` extra).
 
     Examples:
@@ -180,16 +285,30 @@ def paired_difference(
     """
     if not 0 < level < 1:
         raise ValueError(f"level must be between 0 and 1, got {level}")
-    first, second = _cluster_means(df, dv=dv, factor=factor, a=a, b=b, cluster=cluster)
+    first, second, dropped = _cluster_means(
+        df, dv=dv, factor=factor, a=a, b=b, cluster=cluster, match=match
+    )
     diffs = second - first
     g = len(diffs)
     estimate = float(diffs.mean())
     se = float(diffs.std(ddof=1)) / math.sqrt(g)
     t = _scipy_t()
-    # se == 0: every cluster has the same difference
-    p = float(2 * t.sf(abs(estimate / se), g - 1)) if se > 0 else float(estimate == 0)
-    half = float(t.ppf(0.5 + level / 2, g - 1)) * se
-    ci = (estimate - half, estimate + half)
+    note = ""
+    if _no_variance(diffs):
+        # every cluster has the same difference: no standard error, so no p-value and no
+        # interval (a p of 0 and a zero-width interval would read as certainty; FABLE-STATS-03)
+        # all 0: no difference anywhere, never significant; otherwise the p-value is undefined
+        p = 1.0 if estimate == 0 else float("nan")
+        ci = (float("nan"), float("nan"))
+        note = (
+            f"; the {g} paired differences have no variance (all {estimate:+g}): no standard "
+            "error, p-value or interval"
+        )
+        warnings.warn(f"paired_difference{note.removeprefix(';')}", UserWarning, stacklevel=2)
+    else:
+        p = float(2 * t.sf(abs(estimate / se), g - 1))
+        half = float(t.ppf(0.5 + level / 2, g - 1)) * se
+        ci = (estimate - half, estimate + half)
     term = f"{factor}[{b}-{a}]"
     return PairedResult(
         estimate=estimate,
@@ -202,7 +321,7 @@ def paired_difference(
         terms={term: Effect(estimate, se, ci, p)},
         method=(
             f"paired t on {cluster} means of {dv}: {factor} {b} - {a}, "
-            f"{g} clusters, t({g - 1}) {level:.0%} interval"
+            f"{g} clusters, t({g - 1}) {level:.0%} interval{note}{_left_out(dropped)}"
         ),
     )
 
@@ -231,6 +350,7 @@ def clustered_se(df: pd.DataFrame, *, dv: str, cluster: str = "scenario_id") -> 
         ImportError: pandas is not installed (the ``[analysis]`` extra).
     """
     _need(df, [dv, cluster])
+    _no_missing(df, cluster)
     y = _numeric(df, dv, cluster).to_numpy(dtype=float)
     groups = df[cluster].astype(str).to_numpy()
     labels = sorted(set(groups.tolist()))
@@ -254,10 +374,12 @@ def tost_paired(
     bound: float | tuple[float, float],
     cluster: str = "scenario_id",
     alpha: float = 0.05,
+    match: Sequence[str] | None = None,
 ) -> TostResult:
     """Equivalence test (TOST) of the paired difference ``b - a`` against ``(low, high)``.
 
-    The cluster means are formed exactly as in `paired_difference`, then statsmodels'
+    The cluster means are formed exactly as in `paired_difference` (matched on the other
+    factors and the epoch), then statsmodels'
     ``ttost_paired`` runs the two one-sided paired t-tests ``H0: diff <= low`` and ``H0: diff
     >= high``. Equivalence is declared when both reject at `alpha` (TOST p < alpha), which is
     the same as the ``1 - 2 * alpha`` interval lying inside the bounds.
@@ -272,6 +394,13 @@ def tost_paired(
             points for a 0/1 DV); a pair gives asymmetric bounds ``(low, high)``.
         cluster: The unit of analysis (default ``scenario_id``).
         alpha: Level of each one-sided test (0.05 gives a 90% interval).
+        match: As in `paired_difference`.
+
+    Equivalence is never declared from data that cannot support it: when every cluster has
+    the same paired difference (no variance, so no standard error) or with fewer than
+    `MIN_EQUIVALENCE_CLUSTERS` clusters, ``equivalent`` is False, ``note`` says why and a
+    `UserWarning` is raised. With two scenarios and one draw per level, identical differences
+    are common, and TOST read them as "equivalent" in 67% of null runs (FABLE-STATS-03).
 
     Returns:
         A `TostResult`.
@@ -291,16 +420,35 @@ def tost_paired(
         low, high = -float(bound), float(bound)
     if not 0 < alpha < 0.5:
         raise ValueError(f"alpha must be between 0 and 0.5, got {alpha}")
-    first, second = _cluster_means(df, dv=dv, factor=factor, a=a, b=b, cluster=cluster)
+    first, second, dropped = _cluster_means(
+        df, dv=dv, factor=factor, a=a, b=b, cluster=cluster, match=match
+    )
     _statsmodels()
     from statsmodels.stats.weightstats import ttost_paired
 
-    p, (_, p_lower, _), (_, p_upper, _) = ttost_paired(second, first, low, high)
     diffs = second - first
     g = len(diffs)
     estimate = float(diffs.mean())
     se = float(diffs.std(ddof=1)) / math.sqrt(g)
-    half = float(_scipy_t().ppf(1 - alpha, g - 1)) * se
+    note = ""
+    if _no_variance(diffs):
+        nan = float("nan")
+        p, p_lower, p_upper, ci = nan, nan, nan, (nan, nan)
+        note = (
+            f"no equivalence: the {g} paired differences have no variance (all {estimate:+g}), "
+            "so there is no standard error to test against the bounds"
+        )
+    else:
+        p, (_, p_lower, _), (_, p_upper, _) = ttost_paired(second, first, low, high)
+        half = float(_scipy_t().ppf(1 - alpha, g - 1)) * se
+        ci = (estimate - half, estimate + half)
+        if g < MIN_EQUIVALENCE_CLUSTERS:
+            note = (
+                f"no equivalence: {g} clusters, fewer than {MIN_EQUIVALENCE_CLUSTERS}; a t "
+                f"interval on {g - 1} degree(s) of freedom cannot support it"
+            )
+    if note:
+        warnings.warn(f"tost_paired: {note}", UserWarning, stacklevel=2)
     return TostResult(
         estimate=estimate,
         se=se,
@@ -309,15 +457,18 @@ def tost_paired(
         p=float(p),
         p_lower=float(p_lower),
         p_upper=float(p_upper),
-        ci=(estimate - half, estimate + half),
+        ci=ci,
         alpha=alpha,
-        equivalent=bool(float(p) < alpha),
+        equivalent=not note and bool(float(p) < alpha),
         df=g - 1,
         n_clusters=g,
         method=(
             f"TOST (two one-sided paired t-tests) on {cluster} means of {dv}: {factor} {b} - "
             f"{a} within ({low:g}, {high:g}), alpha {alpha:g}, {g} clusters"
+            + (f"; {note}" if note else "")
+            + _left_out(dropped)
         ),
+        note=note,
     )
 
 

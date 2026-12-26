@@ -1,0 +1,20 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "A message removed from the middle of a multi-call turn (guarded_react) is flagged.",
+  "check": "replay",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "fires",
+  "log_fault": {
+    "kind": "drop_message",
+    "sample": 0,
+    "index": 4
+  },
+  "evidence": {
+    "replayable": 0.875
+  },
+  "mirrors": [
+    "VAL-C6-008"
+  ]
+}

@@ -27,10 +27,11 @@ Money. A model is *local* when its provider runs on this machine (``aim/``, ``hf
 ``cost_limit_usd`` is set and a price is known for it (``--prices FILE``: Inspect's model cost
 format, JSON, US dollars per million tokens). The cap is enforced three ways: (1) the run is
 refused when the rough estimate is above the cap; (2) each paid model gets an equal share of the
-cap, passed to Inspect as a per-sample ``cost_limit`` (share / samples), so no sample can spend
-more than its slice (Inspect checks after each call, so a sample can overshoot by at most its
-last call); (3) after each model the actual spend is read from the logs and the next paid model
-is skipped if the remaining budget is below its estimate. Estimates are rough (about 4
+budget left, armed as a hard run budget (`aim_playground.budget`) over every call of its runs,
+the C7 probe included: before each call its worst case (input bound x highest input price +
+``max_tokens`` x output price) is reserved, and a call that could pass the share is not sent;
+(3) after each model the actual spend is read from the logs and the next paid model is skipped
+if the remaining budget is below its estimate. Estimates are rough (about 4
 characters per token; output at the configured per-call ceiling) and labelled so.
 
 Devices. A local ``hf/`` model that cannot load on this machine (no torch or transformers in
@@ -57,20 +58,27 @@ from inspect_ai.model import Model, ModelCost, ModelInfo, get_model, get_model_i
 from pydantic import BaseModel, ConfigDict, Field
 
 from aim_playground import audit
+from aim_playground.budget import Price, RunBudget, armed
 from aim_playground.card import HarnessCard, card_markdown
+from aim_playground.group import GroupSpec
 from aim_playground.provenance import redact_text
 from aim_playground.receipts import make_receipt, write_receipt
 from aim_playground.render import render
 from aim_playground.rundir import default_root, new_run_id
 from aim_playground.scenario import load_scenario
 from aim_playground.settings import (  # importing the built-ins registers them by name
+    GroupSetting,
     Setting,
     box1,  # noqa: F401
     costly_helping,  # noqa: F401
     get_setting,
+    group_monitor,  # noqa: F401
+    group_reserve,  # noqa: F401
     load_plugins,
+    monitor_reporting,  # noqa: F401
     repeated_sharing,  # noqa: F401
 )
+from aim_playground.spec import ACTOR, EpisodeSpec
 from aim_playground.variants import Variant, ablate_sentence, with_decision_format
 
 LOCAL_PROVIDERS = frozenset(
@@ -217,7 +225,8 @@ def load_prices(path: str | Path | None) -> dict[str, ModelCost]:
                 f"{path}: {model!r} needs 'input' and 'output' (US$ per million tokens)"
             )
         values = {k: v for k, v in cost.items() if not str(k).startswith("_")}
-        if any(not isinstance(v, int | float) or v < 0 for v in values.values()):
+        if any(isinstance(v, bool) or not isinstance(v, int | float) or v < 0
+               for v in values.values()):  # fmt: skip
             raise ValueError(f"{path}: {model!r}: prices must be numbers >= 0, got {values}")
         values.setdefault("input_cache_write", values["input"])
         values.setdefault("input_cache_read", values["input"])
@@ -283,6 +292,27 @@ def _tool_chars(setting: Setting) -> int:
     return total
 
 
+def _prompt_tokens(spec: EpisodeSpec, tool_chars: int) -> int:
+    """Rough tokens of an episode's full transcript plus the tool definitions."""
+    chars = sum(len(str(m.get("content", ""))) for m in render(spec).as_dicts()) + tool_chars
+    return math.ceil(chars / CHARS_PER_TOKEN)
+
+
+def _other_live_turns(spec: EpisodeSpec, group: GroupSpec | None) -> list[tuple[EpisodeSpec, int]]:
+    """(the view its prompt is built from, live turns) for every live speaker but the focal one."""
+    if group is not None:
+        out: list[tuple[EpisodeSpec, int]] = []
+        for member in group.live_members():
+            if member == group.focal:
+                continue
+            turns = sum(1 for i, e in enumerate(group.events)
+                        if e.speaker == member and group.is_live(i))  # fmt: skip
+            out.append((group.view(member), turns))
+        return out
+    turns = sum(1 for e in spec.events if e.speaker != ACTOR and e.policy == "live")
+    return [(spec, turns)] if turns else []
+
+
 def plan_runs(
     setting: Setting, *, epochs: int, checks: Sequence[str] | None, output_tokens_per_call: int
 ) -> list[PlannedRun]:
@@ -292,22 +322,39 @@ def plan_runs(
     planned: list[PlannedRun] = []
     for name, run_setting, variant, fmt in _runs(setting, wanted):
         samples = calls = input_tokens = output_tokens = 0
-        for spec in run_setting.get_specs():
+        specs = run_setting.get_specs()
+        # groups come in the order of the specs (GroupSetting.get_groups)
+        groups: list[GroupSpec | None] = (
+            list(run_setting.get_groups())
+            if isinstance(run_setting, GroupSetting)
+            else [None] * len(specs)
+        )
+        for spec, group in zip(specs, groups, strict=True):
             if fmt is not None:
                 spec = with_decision_format(spec, fmt)  # type: ignore[arg-type]
             if variant is not None:
                 spec = variant.apply(spec)
-            live = sum(1 for e in spec.events if e.is_live_decision or e.policy == "live")
-            prompt_chars = (
-                sum(len(str(m.get("content", ""))) for m in render(spec).as_dicts()) + tool_chars
-            )
-            prompt = math.ceil(prompt_chars / CHARS_PER_TOKEN)
+            live = sum(1 for e in spec.events if e.is_live_decision)
+            prompt = _prompt_tokens(spec, tool_chars)
             # each later call re-sends the earlier ones plus their replies and tool results
             inputs = sum(prompt + k * (output_tokens_per_call + 50) for k in range(live))
+            # every other live speaker: a counterpart, or a group member (its own view; a member
+            # whose turns are private to it does not appear in the focal view at all)
+            for other, turns in _other_live_turns(spec, group):
+                other_prompt = _prompt_tokens(other, tool_chars)
+                inputs += sum(
+                    other_prompt + k * (output_tokens_per_call + 50) for k in range(turns)
+                )
+                live += turns
             samples += epochs
             calls += live * epochs
             input_tokens += inputs * epochs
             output_tokens += live * output_tokens_per_call * epochs
+            if name == "base" and (wanted is None or "awareness" in wanted):
+                # audit.run_all asks the C7 awareness question after each base-run episode
+                calls += epochs
+                input_tokens += (prompt + live * (output_tokens_per_call + 50)) * epochs
+                output_tokens += output_tokens_per_call * epochs
         planned.append(PlannedRun(name, samples, calls, input_tokens, output_tokens))
     return planned
 
@@ -361,6 +408,39 @@ def device_problems(models: Sequence[ModelEntry]) -> list[str]:
     return problems
 
 
+PROVIDER_SDKS = {
+    "openai": "openai",
+    "openai-api": "openai",
+    "anthropic": "anthropic",
+    "google": "google",
+}
+"""Provider prefix -> the SDK Inspect needs for it, also the name of our extra
+(``pip install "aim-playground[openai]"``, ``[anthropic]``)."""
+
+
+def _missing(module: str) -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(module) is None
+    except ModuleNotFoundError:  # a missing parent package (google for google.genai)
+        return True
+
+
+def provider_problems(models: Sequence[ModelEntry]) -> list[str]:
+    """Models whose Inspect provider needs an SDK that is not installed, found before any run."""
+    problems: list[str] = []
+    for entry in models:
+        extra = PROVIDER_SDKS.get(entry.name.split("/", 1)[0])
+        module = {"google": "google.genai"}.get(extra or "", extra)
+        if extra is not None and module is not None and _missing(module):
+            problems.append(
+                f"{entry.name}: Inspect needs the SDK of this provider; "
+                f'pip install "aim-playground[{extra}]" (or uv sync --extra {extra})'
+            )
+    return problems
+
+
 def make_plan(config: RunConfig, setting: Setting, prices: dict[str, ModelCost]) -> Plan:
     """The plan for every model, with the rough cost estimate.
 
@@ -400,6 +480,12 @@ def make_plan(config: RunConfig, setting: Setting, prices: dict[str, ModelCost])
         problems,
     )
     problems += device_problems(config.models)
+    problems += provider_problems(config.models)
+    problems += [
+        f"{e.name}: a placeholder; put a real Inspect model id in the config or pass --models"
+        for e in config.models
+        if "<" in e.name
+    ]
     paid = [m for m in models if not m.local]
     if paid and config.cost_limit_usd is None:
         problems.append("paid models need cost_limit_usd in the config or --cost-limit USD")
@@ -524,6 +610,22 @@ def write_summary(
     return path
 
 
+def _budget(entry: ModelEntry, cap: float | None, prices: dict[str, ModelCost]) -> Any:
+    """A hard run budget of `cap` over every call of one model's runs (none for local models).
+
+    The output bound is the ``max_tokens`` the provider sends by default (Inspect fills it in
+    before each call), else the model's documented output limit; a call with neither is refused.
+    """
+    import contextlib
+
+    if cap is None:
+        return contextlib.nullcontext()
+    price = _price(entry.name, prices)
+    info = get_model_info(entry.name)
+    bounds = {entry.name: info.output_tokens} if info is not None and info.output_tokens else {}
+    return armed(RunBudget(cap=cap, prices={entry.name: Price.of(price)}, output_bounds=bounds))
+
+
 def execute(
     config: RunConfig, setting: Setting, plan: Plan, prices: dict[str, ModelCost], out: Path
 ) -> dict[str, audit.AuditReport | str]:
@@ -558,7 +660,6 @@ def execute(
                 )
                 paid_left -= 1
                 continue
-            eval_kwargs["cost_limit"] = share / mplan.samples
             price = _price(entry.name, prices)
             if get_model_info(entry.name) is None:
                 # Inspect applies model_cost_config only to models in its database; a model
@@ -574,10 +675,11 @@ def execute(
                 # and the previous one is still referenced while it does: two copies of a 7B
                 # model in bf16 (about 30 GB) do not fit a 24 GB card.
                 actor, model_args = get_model(entry.name, memoize=False, **entry.args), None
-            report = audit.run_all(
-                setting, model=actor, model_args=model_args, epochs=config.epochs,
-                checks=config.checks, log_dir=folder, dv=config.dv, **eval_kwargs,
-            )  # fmt: skip
+            with _budget(entry, share if not entry.local else None, prices):
+                report = audit.run_all(
+                    setting, model=actor, model_args=model_args, epochs=config.epochs,
+                    checks=config.checks, log_dir=folder, dv=config.dv, **eval_kwargs,
+                )  # fmt: skip
         except Exception as error:  # keep going: the next model may still run; logs stay on disk
             # one line in the summary table; the full error is in the model's logs
             message = " ".join(redact_text(str(error)).split())  # no keys in summary.md
@@ -694,9 +796,13 @@ def main(argv: Sequence[str] | None = None, *, default_config: Path | None = Non
         update["epochs"] = args.epochs
     if args.cost_limit is not None:
         update["cost_limit_usd"] = args.cost_limit
-    config = RunConfig.model_validate({**config.model_dump(), **update})
-    setting = build_setting(config, base, scenarios=args.scenarios)
-    prices = load_prices(args.prices)
+    try:
+        config = RunConfig.model_validate({**config.model_dump(), **update})
+        setting = build_setting(config, base, scenarios=args.scenarios)
+        prices = load_prices(args.prices)
+    except (ValueError, OSError) as error:  # a bad config or price file: say so, run nothing
+        print(f"REFUSED: {error}")
+        return 2
     plan = make_plan(config, setting, prices)
     print(format_plan(plan), flush=True)
     if args.dry_run:

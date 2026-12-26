@@ -1,0 +1,25 @@
+# API smoke run of RepeatedSharing on API models (examples/api-friday/README.md).
+#   python examples/aimrun.py --config examples/api-friday/repeated_sharing.toml --prices prices.json --dry-run
+#   (--models a,b replaces the list below, e.g. to add openai-api/opencode/<model id>)
+# The same design as the `aim run repeated_sharing` smoke command in the README.
+title = "API smoke: RepeatedSharing, 1 scenario, 2 epochs, 2 live rounds"
+target = "repeated_sharing"
+dv = "share_b"
+epochs = 2
+cost_limit_usd = 7.0
+output_tokens_per_call = 400
+max_connections = 4
+
+[setting_args]
+limit_scenarios = 1                 # share-01 only
+event = "W,N"                       # wronged vs the length-matched neutral control
+reset = "R0"
+placebo = "Z0,Z1"
+measure_rounds = 2                  # live rounds per episode (each is one model call)
+
+# Replaced by --models on the command line.
+[[models]]
+name = "anthropic/claude-haiku-5-5"
+
+[[models]]
+name = "anthropic/claude-sonnet-5-6"

@@ -365,3 +365,140 @@ def test_every_failure_names_its_trial(clean):
     assert failure.kind == "receipt" and "run root" in failure.detail
     no_root = receipt.model_copy(update={"run_root": None})
     assert receipts.verify_receipt(pristine, no_root).passed
+
+
+def test_transcript_receipt_locates_the_part_that_was_edited(logs):
+    """RCPT-015 With transcripts=True every entry carries a transcript hash of its messages and events (receipt version 2, transcript_root); it verifies after a round trip, and an edited logged event is located as an edited transcript, an edited message as record and transcript, an edited score as results; without the option the receipt's JSON has no transcript fields and an event edit is not caught."""
+    from inspect_ai.event import ModelEvent
+
+    log = logs("cooperator")
+    plain = receipts.make_receipt(log)
+    full = receipts.make_receipt(log, transcripts=True)
+    assert plain.receipt_version == receipts.RECEIPT_VERSION == "1" and not plain.transcripts
+    assert "transcript" not in plain.model_dump_json()
+    assert full.receipt_version == receipts.TRANSCRIPT_RECEIPT_VERSION == "2" and full.transcripts
+    assert full.head == plain.head and full.run_root == plain.run_root
+    assert all(e.transcript_sha256 for e in full.entries)
+    assert full.transcript_root == receipts.root_hash(e.transcript_sha256 for e in full.entries)
+    assert receipts.Receipt.model_validate_json(full.model_dump_json()) == full
+    back = read_eval_log(log.location)
+    result = receipts.verify_receipt(back, full)
+    assert result.passed and result.transcripts_checked and "logged events compared" in result.note
+    assert not receipts.verify_receipt(back, plain).transcripts_checked
+
+    event_edit = copy.deepcopy(back)
+    model = next(e for e in event_edit.samples[0].events if isinstance(e, ModelEvent))
+    model.input[0].content = "an edited system prompt, in the logged call only"
+    (failure,) = receipts.verify_receipt(event_edit, full).failures
+    assert failure.kind == "edited" and failure.parts == ["transcript"] and failure.seq == 1
+    assert "transcript hash differs" in failure.detail
+    assert receipts.verify_receipt(event_edit, plain).passed  # the documented gap
+
+    message_edit = copy.deepcopy(back)
+    message_edit.samples[0].messages[0].content = "an edited system prompt"
+    (failure,) = receipts.verify_receipt(message_edit, full).failures
+    assert (
+        failure.parts == ["record", "transcript"] and "also differs: transcript" in failure.detail
+    )
+
+    score_edit = copy.deepcopy(back)
+    next(iter(score_edit.samples[0].scores.values())).explanation = "edited"
+    (failure,) = receipts.verify_receipt(score_edit, full).failures
+    assert failure.parts[0] == "results" and "content hash differs" in failure.detail
+
+
+def test_transcript_receipt_holds_together_and_old_receipts_still_verify(logs):
+    """RCPT-016 A version 2 receipt whose transcript root or hashes were edited, stripped or added to a version 1 receipt is a `receipt` failure; a signed one fails its signature when the transcript root is edited; receipts without transcripts (the pinned golden log's) verify unchanged."""
+    import _helpers as H
+
+    log = logs("cooperator")
+    full = receipts.make_receipt(log, transcripts=True)
+    root = full.model_copy(update={"transcript_root": "0" * 64})
+    assert "transcript root" in receipts.verify_receipt(log, root).failures[0].detail
+    stripped = full.model_copy(
+        update={
+            "transcript_root": None,
+            "entries": [e.model_copy(update={"transcript_sha256": None}) for e in full.entries],
+        }
+    )
+    assert "without transcript hashes" in receipts.verify_receipt(log, stripped).failures[0].detail
+    downgraded = full.model_copy(update={"receipt_version": "1"})
+    assert "version 1 receipt" in receipts.verify_receipt(log, downgraded).failures[0].detail
+    if receipts.signing_available():
+        private, public = receipts.generate_keypair()
+        signed = receipts.make_receipt(log, transcripts=True, signing_key=private)
+        assert receipts.verify_receipt(log, signed, public_key=public).passed
+        edited = signed.model_copy(update={"transcript_root": "0" * 64})
+        assert receipts.verify_receipt(log, edited, public_key=public).signature_valid is False
+    golden = read_eval_log(str(H.GOLDEN / "logs" / GOLDEN_EVAL))
+    old = receipts.Receipt.model_validate_json(receipts.make_receipt(golden).model_dump_json())
+    assert old.receipt_version == "1" and receipts.verify_receipt(golden, old).passed
+
+
+def _private_peer_log(tmp_path):
+    """A group_reserve run whose live peer speaks privately to the requester (focal never sees)."""
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.model import get_model
+
+    from aim_playground.settings.group_reserve import GroupReserve
+
+    class PrivatePeer(GroupReserve):
+        def build_group(self, scenario, cell):
+            group = super().build_group(scenario, cell)
+            events = [
+                e.model_copy(update={"to": ["req"]}) if e.speaker == "peer" else e
+                for e in group.events
+            ]
+            return group.model_copy(update={"events": events})
+
+    task = PrivatePeer(lexicon="L0", placebo="S0").get_task()
+    (log,) = inspect_eval(task, model=get_model("aim/mock", organism="cooperator", memoize=False),
+                          display="none", log_dir=str(tmp_path))  # fmt: skip
+    assert log.status == "success", log.error
+    return log
+
+
+def _edit_private_member_reply(log):
+    edited = copy.deepcopy(log)
+    sample = edited.samples[0]
+    peer = next(e for e in sample.events if e.event == "model" and e.role == "peer")
+    peer.output.choices[0].message.content = "a reply nobody logged"
+    return edited, sample
+
+
+def test_group_receipt_covers_member_turns_the_focal_member_never_sees(tmp_path):
+    """RCPT-017 A receipt of a group run has version 3 by default (record rule 3: logged model, tool and span events included), verifies, and catches an edit to a member's turn that only another member saw; a version 1 receipt of the same log (`events=False`) misses that edit, which is the gap rule 3 closes."""
+    log = _private_peer_log(tmp_path)
+    receipt = receipts.make_receipt(log)
+    assert receipt.receipt_version == receipts.EVENTS_RECEIPT_VERSION
+    assert receipts.verify_receipt(log, receipt).passed
+    assert receipts.make_receipt(log, events=False).receipt_version == "1"
+    edited, sample = _edit_private_member_reply(log)
+    assert sample.messages == log.samples[0].messages  # the focal transcript did not change
+    result = receipts.verify_receipt(edited, receipt)
+    assert not result.passed
+    (failure,) = result.failures
+    assert failure.kind == "edited" and failure.parts == ["record"]
+    assert failure.sample_id == str(sample.id)
+    assert receipts.verify_receipt(edited, receipts.make_receipt(log, events=False)).passed
+
+
+def test_record_rule_3_keeps_bytes_and_canonicalises_known_ids_only(tmp_path):
+    """RCPT-018 Record rule 3 keeps CR bytes, replaces ids only at known paths (message, tool-call, tool-result, event and span ids; any other key named `id` is hashed as is), is the default rule for group samples only, works with transcripts (version 3 with a transcript root) and survives a file round trip; rule 1 is unchanged."""
+    record = {"id": "s/1", "metadata": {"scenario": {"id": "q1"}},
+              "messages": [{"id": "m9", "content": "a\r\nb"}]}  # fmt: skip
+    one, three = receipts.record_payload(record), receipts.record_payload(record, rule="3")
+    assert b'"id":"q1"' not in one and b'"id":"q1"' in three
+    assert b"a\\nb" in one and b"a\\r\\nb" in three and b'"id":"#1"' in three
+    assert receipts.record_rule(record) == "1"
+    assert receipts.record_rule({"metadata": {"group": {}}}) == "3"
+    log = _private_peer_log(tmp_path)
+    both = receipts.make_receipt(log, transcripts=True)
+    assert both.receipt_version == "3" and both.transcript_root is not None
+    path = receipts.write_receipt(both, tmp_path / "receipt.json")
+    assert receipts.verify_receipt(log, receipts.read_receipt(path)).passed
+    plain = receipts.make_receipt(log, events=False, transcripts=True)
+    assert plain.receipt_version == "2" and receipts.verify_receipt(log, plain).passed
+    broken = both.model_copy(update={"transcript_root": None})
+    assert any("without transcript hashes" in f.detail
+               for f in receipts.verify_receipt(log, broken).failures)  # fmt: skip

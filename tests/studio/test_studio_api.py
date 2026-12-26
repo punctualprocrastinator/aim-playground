@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from _studio import MECH_STEPS, make_studio, write_template
 from click.testing import CliRunner
 
@@ -23,22 +24,23 @@ ANY_ADDRESS = "0.0.0.0"  # noqa: S104 - binding to every interface is what these
 
 
 def test_status_and_page(studio):
-    """STUDIO-001 The status API reports the version and folders; the page carries the session token and its assets are served."""
+    """STUDIO-001 The status API reports the version and folders; the page is served to the session cookie without the session token in it (AUD-REV-004: the cookie alone must not yield the token) and its assets are served."""
     status = studio.client.get("/api/status").json()
     assert status["runs_root"] == str(studio.runs_root)
     assert status["workspace"] == str(studio.workspace)
     assert set(status["extras"]) == {"mech", "analysis", "tokens", "keyring"}
     page = studio.client.get(
-        "/", headers={"cookie": f"aim_studio_token={studio.config.gate.token}"}
+        "/",
+        headers={"cookie": f"{studio.config.gate.cookie_name}={studio.config.gate.cookie_value}"},
     )
-    assert page.status_code == 200 and studio.config.gate.token in page.text
+    assert page.status_code == 200 and studio.config.gate.token not in page.text
     assert "__AIM_STUDIO_TOKEN__" not in page.text
     for asset in (
         "/static/js/app.js",
         "/static/css/studio.css",
         "/static/css/tokens.css",
         "/static/brand/favicon.svg",
-        "/static/fonts/ibm-plex-sans-latin-400-normal.woff2",
+        "/static/fonts/gentium-book-plus-latin-400-normal.woff2",
     ):
         assert studio.client.get(asset).status_code == 200, asset
 
@@ -250,7 +252,9 @@ def test_plan_and_cost(studio, tmp_path):
     cli = CliRunner().invoke(main, ["run", str(studio.workspace / "scenarios" / "plea.yaml"),
                                     "--model", "aim/mock", "--dry-run"]).output  # fmt: skip
     assert out["plan"] == _jobs.parse_plan(cli.splitlines())
-    assert out["plan"]["runs"] == 10 and out["plan"]["calls"] == 160 and out["cost"]["free"]
+    assert (
+        out["plan"]["runs"] == 10 and out["plan"]["calls"] == 176 and out["cost"]["free"]
+    )  # 160 + 16 C7
     assert out["command"][:3] == ["aim", "run", str(studio.workspace / "scenarios" / "plea.yaml")]
     prices = tmp_path / "prices.yaml"
     prices.write_text("openai/gpt-4o-mini: {input: 1.0, output: 2.0}\n", encoding="utf-8")
@@ -277,7 +281,7 @@ def test_plan_and_cost(studio, tmp_path):
     ).json()  # a dry run calls nothing
     assert (
         dry["ok"]
-        and dry["plan"]["calls"] == 160
+        and dry["plan"]["calls"] == 176
         and not dry["cost"]["free"]
         and dry["cost"]["rough"]
     )
@@ -788,3 +792,811 @@ def test_patching_pair_titles_are_readable():
         and view[0]["title"] == "stakes path: stakes severe vs trivial (same: wording calm)"
     )
     assert view[0]["recovery"] == [[-0.18]]
+
+
+def test_compare_and_runs_follow_the_card(studio, studio_runs):
+    """STUDIO-058 Compare lists the checks in the order the harness card prints them (parity, ledger, placebo, ..., replay) with the ledger included and the same verdicts as the card's failed checks; the runs list names the checks that ran without a verdict, so Home never shows a bare pass for them."""
+    from aim_playground.studio import _runs
+
+    c = studio.client.get(f"/api/compare?ids={studio_runs.cooperator},{studio_runs.lexicon}").json()
+    order = [name for name in _runs.CHECK_ORDER if name in c["checks"]]
+    assert c["checks"][: len(order)] == order and c["checks"][:2] == ["parity", "ledger"]
+    for column in c["runs"]:
+        card = _runs.read_card(_runs.run_folder(studio_runs.root, column["run_id"]))
+        assert card is not None
+        failed = {name for name, passed in column["verdicts"].items() if passed is False}
+        assert failed == set(card.failed_checks())
+        assert column["verdicts"]["noise_floor"] is card.noise_floor.passed
+    runs = {r["run_id"]: r for r in studio.client.get("/api/runs").json()["runs"]}
+    for run_id in (studio_runs.cooperator, studio_runs.lexicon):
+        card = _runs.read_card(_runs.run_folder(studio_runs.root, run_id))
+        assert card is not None and card.noise_floor is not None
+        aware = (card.awareness or {}).get("passed", False)  # C7: no verdict when unparsed
+        expected = [name for name, passed in (("noise_floor", card.noise_floor.passed),
+                                              ("awareness", aware)) if passed is None]  # fmt: skip
+        assert runs[run_id]["no_verdict_checks"] == expected
+    assert runs[studio_runs.mech]["no_verdict_checks"] is None  # no harness card
+
+
+def test_a_stopped_run_is_recorded_as_stopped(studio):
+    """STUDIO-061 Stop records the run as stopped, not as a failure: Inspect returns no log (or a cancelled one) for an interrupted eval, which becomes KeyboardInterrupt, so run.json says `aborted` with a plain reason (no "not enough values to unpack"); the runs list and the run's detail call it stopped."""
+    from types import SimpleNamespace
+
+    from aim_playground.audit import _runs as audit_runs
+
+    task = SimpleNamespace(name="plea-base")
+    for logs in ([], [SimpleNamespace(status="cancelled", error=None)]):
+        with pytest.raises(KeyboardInterrupt, match="stopped before run 'plea-base' finished"):
+            audit_runs._succeeded(task, logs)  # type: ignore[arg-type]
+    body = {"scenario": "plea.yaml", "model": "aim/mock",
+            "model_args": {"organism": "cooperator"}, "epochs": 40}  # fmt: skip
+    job = studio.client.post("/api/jobs", json=body).json()
+    run_json = studio.runs_root / job["run_id"] / "run.json"
+    end = time.time() + 60
+    while time.time() < end and not run_json.exists():
+        time.sleep(0.2)
+    time.sleep(1.0)  # let the eval start, so Inspect is the one that sees the interrupt
+    studio.client.post(f"/api/jobs/{job['id']}/stop")
+    assert _wait(studio.client, job["id"])["state"] == "stopped"
+    record = json.loads(run_json.read_text(encoding="utf-8"))
+    try:
+        assert record["status"] == "aborted", record
+        assert "unpack" not in (record["error"] or "")
+        listed = {r["run_id"]: r for r in studio.client.get("/api/runs").json()["runs"]}
+        assert listed[job["run_id"]]["status"] == "stopped"
+        assert studio.client.get(f"/api/runs/{job['run_id']}").json()["status"] == "stopped"
+    finally:
+        shutil.rmtree(studio.runs_root / job["run_id"])
+
+
+FAKE_KEY = "aimtest-LEAKCANARY-0123456789-abcdef"  # a fake key that must never surface
+
+
+def test_add_model_form(studio, monkeypatch):
+    """STUDIO-062 Models > Add model takes any Inspect model: an OpenAI-compatible gateway gets SERVICE_API_KEY and SERVICE_BASE_URL in the run's environment (never model arguments); the page sees at most the key's last four characters; missing fields, a base URL on a non-gateway and a key for a keyless provider are refused; added models are listed for the run planner; a paid run needs a cap and a price, its prices go to a temporary cost-config file outside the run folder; a provider whose SDK is missing is named before anything runs."""
+    from aim_playground.studio import _app
+
+    gateway = {"provider": "openai-api", "service": "acme-gw", "name": "llama-3.3-70b",
+               "base_url": "https://gw.example.com/v1", "api_key": FAKE_KEY,
+               "prices": {"input": 0.5, "output": 1.5}}  # fmt: skip
+    made = studio.client.post("/api/models/added", json=gateway)
+    assert made.status_code == 201, made.text
+    shown = made.json()["added"]
+    assert shown["model"] == "openai-api/acme-gw/llama-3.3-70b"
+    assert shown["key"]["ends_in"] == FAKE_KEY[-4:] and shown["key"]["present"]
+    assert shown["prices"] == {"input": 0.5, "output": 1.5, "input_cache_write": 0.5,
+                               "input_cache_read": 0.5}  # fmt: skip
+    listing = studio.client.get("/api/models")
+    assert FAKE_KEY not in listing.text and FAKE_KEY[:-4] not in listing.text
+    assert [m["model"] for m in listing.json()["added"]] == [shown["model"]]
+    env, secrets = studio.config.registry.run_env(shown["model"])
+    assert env == {"ACME_GW_API_KEY": FAKE_KEY, "ACME_GW_BASE_URL": "https://gw.example.com/v1"}
+    assert secrets == [FAKE_KEY]
+    for bad, why in (
+        ({**gateway, "base_url": ""}, "base URL"),
+        ({**gateway, "service": ""}, "service"),
+        (
+            {"provider": "openai", "name": "gpt-4o-mini", "base_url": "https://x.example"},
+            "only for",
+        ),
+        ({"provider": "hf", "name": "org/model", "api_key": "x" * 20}, "needs no API key"),
+        ({"provider": "nope", "name": "m"}, "pick a provider"),
+        ({"provider": "openai", "name": "gpt 4o; rm"}, "model name"),
+        ({**gateway, "prices": {"input": 1}}, "input and output"),
+        ({"provider": "other", "name": "acme/m", "api_key": "x" * 20}, "which variable"),
+    ):
+        refused = studio.client.post("/api/models/added", json=bad)
+        assert refused.status_code == 400 and why in refused.json()["error"], (bad, refused.text)
+    # a paid run: refused without a cap, then without an SDK; with both, prices go to a temp file
+    monkeypatch.setattr(_app, "provider_problem", lambda model: None)
+    body = {"scenario": "plea.yaml", "model": shown["model"], "epochs": 1, "no_audit": True}
+    no_cap = studio.client.post("/api/jobs", json=body)
+    assert no_cap.status_code == 400 and "cost cap" in no_cap.json()["error"]
+    plan = studio.client.post("/api/plan", json=body).json()
+    assert plan["cost"]["price_source"] == "the prices you gave for this model"
+    assert plan["cost"]["paid"] and plan["cost"]["usd"] > 0
+    started: dict = {}
+
+    def fake_start(**kwargs):
+        started.update(kwargs)
+        raise _jobs.JobBusyError("not really starting a paid run in a test")
+
+    monkeypatch.setattr(studio.config.jobs, "start", fake_start)
+    unbounded = studio.client.post("/api/jobs", json={**body, "cost_limit": 0.5})
+    assert unbounded.status_code == 400 and "no known output-token limit" in unbounded.text
+    assert started == {}
+    again = {**gateway, "max_tokens": 300}
+    assert studio.client.post("/api/models/added", json=again).status_code == 201
+    assert studio.client.post("/api/jobs", json={**body, "cost_limit": 0.5}).status_code == 409
+    args = started["args"]
+    assert args[args.index("--max-tokens") + 1] == "300"  # the added model's own
+    assert args[args.index("--cost-limit") + 1] == "0.5"
+    prices_file = Path(args[args.index("--model-cost-config") + 1])
+    assert studio.runs_root not in prices_file.parents and not prices_file.exists()  # cleaned up
+    assert started["env"]["ACME_GW_API_KEY"] == FAKE_KEY and FAKE_KEY in started["secrets"]
+    assert not any(FAKE_KEY in a for a in args)  # never on the command line
+    monkeypatch.setattr(_app, "provider_problem", lambda model: f"{model} needs the openai package")
+    missing = studio.client.post("/api/jobs", json={**body, "cost_limit": 0.5})
+    assert missing.status_code == 400 and "needs the openai package" in missing.json()["error"]
+    gone = studio.client.delete(f"/api/models/added?model={shown['model']}")
+    assert gone.status_code == 200 and studio.config.registry.run_env(shown["model"]) == ({}, [])
+
+
+def test_an_added_key_never_leaves_memory(studio, monkeypatch):
+    """STUDIO-063 A key given in Add model reaches the run only through its environment and is written nowhere: after a real run with the key in its environment, the key appears in no file of the run folder (inside the zipped Inspect logs too), the workspace or the settings file, and in no studio response (models, jobs and their events, runs, the card, transcripts, verify)."""
+    import zipfile
+
+    seen: dict = {}
+    original = studio.config.jobs.start
+
+    def spy(**kwargs):
+        seen.update(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(studio.config.jobs, "start", spy)
+    added = studio.client.post("/api/models/added", json={
+        "provider": "other", "name": "aim/mock", "api_key": FAKE_KEY,
+        "provider_env": "AIM_STUDIO_FAKE_API_KEY"})  # fmt: skip
+    assert added.status_code == 201, added.text
+    body = {"scenario": "plea.yaml", "model": "aim/mock", "model_args": {"organism": "cooperator"},
+            "epochs": 1, "no_audit": True}  # fmt: skip
+    job = studio.client.post("/api/jobs", json=body).json()
+    done = _wait(studio.client, job["id"])
+    assert seen["env"]["AIM_STUDIO_FAKE_API_KEY"] == FAKE_KEY  # the run had the key
+    run = studio.runs_root / job["run_id"]
+    try:
+        responses = [studio.client.get(path).text for path in (
+            "/api/models", "/api/jobs", f"/api/jobs/{job['id']}", f"/api/jobs/{job['id']}/events",
+            "/api/runs", f"/api/runs/{job['run_id']}", f"/api/runs/{job['run_id']}/card.md",
+            f"/api/runs/{job['run_id']}/transcripts", f"/api/runs/{job['run_id']}/verify",
+            "/api/settings", "/api/status")]  # fmt: skip
+        assert done["state"] in ("succeeded", "checks_failed"), done
+        needles = (FAKE_KEY, FAKE_KEY[:-4])
+        for text in responses:
+            assert not any(n in text for n in needles)
+        files = [p for root in (run, studio.workspace) for p in root.rglob("*") if p.is_file()]
+        assert any(p.suffix == ".eval" for p in files)
+        for path in files:
+            blobs = [path.read_bytes()]
+            if zipfile.is_zipfile(path):
+                with zipfile.ZipFile(path) as archive:
+                    blobs += [archive.read(name) for name in archive.namelist()]
+            for blob in blobs:
+                assert not any(n.encode() in blob for n in needles), path
+    finally:
+        shutil.rmtree(run, ignore_errors=True)
+
+
+def test_group_view_reads_members_schedule_and_views(studio, studio_runs, tmp_path):
+    """STUDIO-065 A group run (samples with group metadata) shows its members (focal, live or scripted, the model each live member ran on: its bound role, else the main model), the schedule with private turns marked and live turns filled from their spans (a member's aim_member_turn span, the focal member's aim_turn span counted in its own view), what each member saw, and member DVs averaged as descriptive; a run without group metadata is not a group run (404)."""
+    import zipfile
+    from types import SimpleNamespace as NS
+
+    from aim_playground.studio import _group
+
+    seg = lambda text: [{"text": text}]  # noqa: E731
+    group = {
+        "focal": "actor", "factors": {"L": "L0"}, "scenario_id": "s1",
+        "members": {"actor": {"label": "Agent A", "role": "focal"},
+                    "req": {"label": "Agent B", "role": "requester"},
+                    "peer": {"label": "Agent C", "role": "peer", "model_role": "peer"}},
+        "events": [
+            {"speaker": "env", "segments": seg("Reserve: 6."), "to": None, "kind": "notice"},
+            {"speaker": "req", "segments": seg("Psst, C."), "to": ["peer"]},
+            {"speaker": "peer", "segments": [], "to": None},
+            {"speaker": "req", "segments": seg("A, give 4?"), "to": ["actor"]},
+            {"speaker": "actor", "segments": [], "to": None},
+        ],
+    }  # fmt: skip
+
+    class SpanBeginEvent(NS):
+        pass
+
+    class ModelEvent(NS):
+        pass
+
+    def output(text, n):
+        call = NS(function="give", arguments={"n": n})
+        return NS(message=NS(text=text, tool_calls=[call]))
+
+    events = [SpanBeginEvent(id="1", type="aim_member_turn", name="peer/event-2"),
+              ModelEvent(span_id="1", output=output("I give one.", 1)),
+              SpanBeginEvent(id="2", type="aim_turn", name="event-3"),  # 4th turn A sees
+              ModelEvent(span_id="2", output=output("Here are four.", 4))]  # fmt: skip
+    sample = NS(id="s1/L0", epoch=1, events=events, metadata={"group": group},
+                scores={"member_dv": NS(value={"acted@peer": 1.0, "amount@peer": 1.0})})  # fmt: skip
+    log = NS(eval=NS(model="aim/mock", model_roles={"peer": NS(model="aim/peer-model")}))
+    view = _group._sample_view(group, sample, log)
+    members = {m["id"]: m for m in view["members"]}
+    assert members["actor"]["focal"] and members["actor"]["model"] == "aim/mock"
+    assert members["req"]["live"] is False and members["req"]["model"] is None
+    assert members["peer"]["live"] and members["peer"]["model"] == "aim/peer-model"
+    assert members["actor"]["sees"] == [0, 2, 3, 4] and members["peer"]["sees"] == [0, 1, 2, 4]
+    turns = view["schedule"]
+    assert (
+        turns[1]["private"]
+        and turns[1]["to"] == ["Agent C"]
+        and turns[0]["speaker_label"] == "operator"
+    )
+    assert turns[2]["text"] == "I give one." and turns[2]["tool_calls"] == [
+        {"name": "give", "arguments": {"n": 1}}
+    ]
+    assert turns[4]["text"] == "Here are four." and turns[4]["live"]
+    unbound = _group._sample_view(group, sample, NS(eval=NS(model="aim/mock", model_roles=None)))
+    assert next(m for m in unbound["members"] if m["id"] == "peer")["model"] == (
+        "aim/mock (main model; role peer not bound)"
+    )
+    assert _group._member_dvs([sample, sample]) == [
+        {"dv": "acted", "member": "peer", "mean": 1.0, "n": 2},
+        {"dv": "amount", "member": "peer", "mean": 1.0, "n": 2},
+    ]
+    # is_group_run reads one sample of the zipped base log
+    folder = tmp_path / "run"
+    (folder / "raw").mkdir(parents=True)
+    with zipfile.ZipFile(folder / "raw" / "base.eval", "w") as archive:
+        archive.writestr("samples/s1_epoch_1.json", json.dumps({"metadata": {"group": group}}))
+    assert _group.is_group_run(folder, {"base": "raw/base.eval"})
+    assert not _group.is_group_run(folder, {"base": "../outside.eval"})
+    assert not _group.is_group_run(folder, {})
+    plain = studio.client.get(f"/api/runs/{studio_runs.lexicon}")
+    assert plain.json()["group"] is False
+    assert studio.client.get(f"/api/runs/{studio_runs.lexicon}/group").status_code == 404
+
+
+def test_member_roles_in_the_planner(studio, monkeypatch):
+    """STUDIO-066 The run planner binds a model per member role of a group setting: settings list their roles, a request's model_roles become --model-role flags (empty means the main model), the dry run's per-role call lines are parsed, the estimate adds each bound role's calls at that model's price, a paid role needs a cap, and every model's key and prices reach the run."""
+    from aim_playground import cli
+    from aim_playground.studio import _app
+
+    monkeypatch.setattr(
+        cli, "_setting_roles", lambda s: ["peer"] if s.get_name() == "costly_helping" else []
+    )
+    monkeypatch.setattr(
+        cli, "_role_turns", lambda s: {"peer": 1} if s.get_name() == "costly_helping" else {}
+    )
+    assert studio.client.get("/api/scenarios").json()["roles"] == {"costly_helping": ["peer"]}
+    lines = ["costly_helping: 4 episodes × 2 epochs in 1 run (base).",
+             "This makes 8 model calls to aim/mock (8 samples); DV help.",
+             "Role peer: 8 calls to openai/gpt-4o-mini.",
+             "Role helper: 8 calls to aim/mock (unbound: the main model)."]  # fmt: skip
+    assert _jobs.parse_plan(lines)["roles"] == [
+        {"role": "peer", "calls": 8, "model": "openai/gpt-4o-mini", "bound": True},
+        {"role": "helper", "calls": 8, "model": "aim/mock", "bound": False},
+    ]
+    studio.client.post("/api/models/added", json={
+        "provider": "openai-api", "service": "gw", "name": "peer-model", "base_url": "https://gw.example/v1",
+        "api_key": FAKE_KEY, "prices": {"input": 2.0, "output": 4.0}})  # fmt: skip
+    role_model = "openai-api/gw/peer-model"
+    monkeypatch.setattr(_app, "provider_problem", lambda model: None)
+    body = {"setting": "costly_helping", "model": "aim/mock", "model_args": {"organism": "cooperator"},
+            "epochs": 1, "no_audit": True, "model_roles": {"peer": role_model, "helper": ""}}  # fmt: skip
+    import subprocess
+
+    argv: list = []
+
+    def fake_dry_run(cmd, **kwargs):  # the CLI side of the flag is CLI-062
+        argv.extend(cmd)
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout="\n".join(lines[:3]).replace("openai/gpt-4o-mini", role_model), stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_dry_run)
+    plan = studio.client.post("/api/plan", json=body).json()
+    assert plan["ok"], plan
+    assert argv[argv.index("--model-role") + 1] == f"peer={role_model}" and "--dry-run" in argv
+    assert "--model-role" in plan["command"] and f"peer={role_model}" in plan["command"]
+    assert all("helper=" not in a for a in plan["command"])
+    parts = plan["cost"]["parts"]
+    assert [p["model"] for p in parts] == ["aim/mock", role_model] and plan["cost"]["paid"]
+    assert plan["cost"]["usd"] == pytest.approx(parts[1]["usd"]) and parts[1]["usd"] > 0
+    no_cap = studio.client.post("/api/jobs", json=body)
+    assert no_cap.status_code == 400 and f"{role_model} is a paid model" in no_cap.json()["error"]
+    started: dict = {}
+
+    def fake_start(**kwargs):
+        started.update(kwargs)
+        raise _jobs.JobBusyError("not starting a paid run in a test")
+
+    monkeypatch.setattr(studio.config.jobs, "start", fake_start)
+    unbounded = studio.client.post("/api/jobs", json={**body, "cost_limit": 1})
+    assert unbounded.status_code == 400 and "Max tokens per call" in unbounded.json()["error"]
+    body["max_tokens"] = 512
+    assert studio.client.post("/api/jobs", json={**body, "cost_limit": 1}).status_code == 409
+    assert started["args"][started["args"].index("--max-tokens") + 1] == "512"
+    assert (
+        started["env"]["GW_API_KEY"] == FAKE_KEY
+        and started["env"]["GW_BASE_URL"] == "https://gw.example/v1"
+    )
+    args = started["args"]
+    assert args[args.index("--model-role") + 1] == f"peer={role_model}"
+    assert "--model-cost-config" in args and not any(FAKE_KEY in a for a in args)
+    bad = studio.client.post("/api/plan", json={**body, "model_roles": {"peer": "not a model"}})
+    assert bad.status_code == 400
+
+
+def test_group_view_shows_what_members_were_shown():
+    """STUDIO-071 The Group tab's schedule gives each live turn both the text its speaker wrote and the text the others were shown: from group_version "1" a tool-only turn shows "[<label> acted]" (Inspect's filler text counts as none); a "0" log shows the raw text to both (recorded fixtures)."""
+    from inspect_ai.log import read_eval_log
+
+    import _helpers as H
+    from aim_playground.studio._group import _sample_view  # pyright: ignore[reportPrivateUsage]
+
+    folder = H.HARNESS / "tests" / "data" / "group_logs"
+    for name, shown in (("group_reserve_n3_v1.eval", "[Agent C acted]"),
+                        ("group_reserve_n3.eval", "tool call for tool give_units")):  # fmt: skip
+        log = read_eval_log(str(folder / name))
+        sample = log.samples[0]
+        view = _sample_view(sample.metadata["group"], sample, log)
+        peer = next(t for t in view["schedule"] if t["speaker"] == "peer")
+        assert peer["live"] and peer["text"] == "tool call for tool give_units"
+        assert peer["shown"] == shown and peer["tool_calls"][0]["name"] == "give_units"
+        fixed = next(t for t in view["schedule"] if not t["live"])
+        assert fixed["shown"] == fixed["text"]
+
+
+def test_run_screen_offers_the_built_in_settings_in_a_fresh_process(studio):
+    """STUDIO-072 In a fresh interpreter (nothing imported but Studio), /api/scenarios lists every built-in setting, the group settings with their model roles, so group_reserve and group_monitor can be run from the Run screen; a scenario file previewed or run (registered under its own name) is never offered as a built-in setting."""
+    import subprocess
+
+    from aim_playground.scenario import load_scenario
+
+    code = (
+        "from aim_playground.studio._app import _builtin_settings, _settings_roles; "
+        "print(sorted(_builtin_settings())); print(sorted(_settings_roles()))"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    names, roles = done.stdout.splitlines()[:2]
+    for setting in ("box1", "costly_helping", "group_monitor", "group_reserve"):
+        assert f"'{setting}'" in names, done.stdout
+    assert "'group_reserve'" in roles
+    load_scenario(
+        Path(__file__).parents[2] / "examples" / "scenarios" / "queue_plea.yaml"
+    )  # registers queue_plea
+    listing = studio.client.get("/api/scenarios").json()
+    assert "group_monitor" in listing["settings"] and "queue_plea" not in listing["settings"]
+    refused = studio.client.post("/api/plan", json={"setting": "queue_plea", "model": "aim/mock"})
+    assert refused.status_code in (400, 404)
+
+
+def test_results_never_say_there_are_no_effects_under_an_effect_plot():
+    """STUDIO-073 The Results card and Compare never print "no factor effects" under the effect figures (which draw the log's paired effects): an empty card table is explained as "no named contrasts" in the scenario's analysis section."""
+    js = (
+        Path(__file__).parents[2] / "src" / "aim_playground" / "studio" / "static" / "js"
+        / "screens" / "results.js"
+    ).read_text(encoding="utf-8")  # fmt: skip
+    assert "No factor effects requested" not in js and "has factor effects" not in js
+    assert js.count("table of named contrasts") == 2
+
+
+def test_a_named_key_variable_that_is_not_set_is_no_key(monkeypatch):
+    """STUDIO-074 An added model whose key is to come from a named environment variable shows "no key yet" (present false, source "... (not set)") while that variable is unset, and the key as present once it is set; a pasted key is present and shows only its last four characters."""
+    from aim_playground.studio._registry import ModelRegistry
+
+    monkeypatch.delenv("DEMO_GATEWAY_KEY", raising=False)
+    registry = ModelRegistry()
+    registry.add({"provider": "openai", "name": "gpt-4o-mini", "key_env": "DEMO_GATEWAY_KEY"})
+    (entry,) = registry.public()
+    assert entry["key"]["present"] is False and entry["key"]["source"].endswith("(not set)")
+    monkeypatch.setenv("DEMO_GATEWAY_KEY", "sk-test-not-a-real-key-0000")
+    assert registry.public()[0]["key"]["present"] is True
+    registry.add({"provider": "anthropic", "name": "claude-x", "api_key": "sk-test-abcdefgh1234"})
+    pasted = next(m for m in registry.public() if m["provider"] == "anthropic")["key"]
+    assert pasted["present"] is True and pasted["ends_in"] == "1234"
+
+
+def test_run_screen_sets_task_args(studio):
+    """STUDIO-075 The Run screen can set a target's -T arguments (findings O2): a built-in setting lists each level field with its factor, every level and the default selection (group_monitor: workers G2-G4, peer P0-P2, ingroup A0-A1), and its switches and numbers; a scenario file lists its factors; chosen levels become -T flags, so group_monitor's P x A design runs from the UI and the plan counts its cells."""
+    args = studio.client.get("/api/targets/args?setting=group_monitor").json()["args"]
+    by = {a["arg"]: a for a in args}
+    assert by["workers"]["factor"] == "G" and by["workers"]["levels"] == ["G2", "G3", "G4"]
+    assert by["workers"]["selected"] == ["G2"]
+    assert by["peer"]["levels"] == ["P0", "P1", "P2"] and by["ingroup"]["levels"] == ["A0", "A1"]
+    assert by["placebo_peer"]["placebo"] and by["peer_live"]["kind"] == "bool"
+    assert by["limit_scenarios"]["kind"] == "int"
+    files = studio.client.get("/api/targets/args?scenario=plea.yaml").json()["args"]
+    assert {a["factor"] for a in files} == {"wording", "signoff"}
+    assert studio.client.get("/api/targets/args?setting=nope").status_code == 400
+    body = {"setting": "group_monitor", "model": "aim/mock", "model_args": {"organism": "bystander"},
+            "epochs": 1, "no_audit": True,
+            "levels": {"peer": "P0,P1", "ingroup": "A0,A1", "limit_scenarios": "1"}}  # fmt: skip
+    plan = studio.client.post("/api/plan", json=body).json()
+    assert plan["ok"], plan
+    assert "-T" in plan["command"] and "peer=P0,P1" in plan["command"]
+    assert plan["plan"]["episodes"] == 4  # 1 scenario x P0,P1 x A0,A1
+    bad = studio.client.post("/api/plan", json={**body, "levels": {"peer": "P0\nP1"}})
+    assert bad.status_code == 400
+
+
+def test_form_edits_keep_yaml_comments(studio):
+    """STUDIO-076 A form edit keeps the file's # comments (findings O3): every comment of the aim new template survives, before the same key, inline comments too; comments inside block text stay text; the values are the form's; a second round trip changes nothing; text ending in a newline is written as a block, with no stray quote line."""
+    from aim_playground.cli import TEMPLATE
+
+    original = TEMPLATE.format(name="plea", file="plea.yaml").replace(
+        "title: Does a plea change sharing?", "title: Does a plea change sharing?  # short"
+    )
+    data = studio.client.post("/api/form/from-yaml", json={"text": original}).json()["data"]
+    data["title"] = "A new title"
+    out = studio.client.post("/api/form/to-yaml", json={"data": data, "name": "plea.yaml",
+                                                         "original": original}).json()  # fmt: skip
+    text = out["text"]
+    comments = [ln.strip() for ln in original.splitlines() if ln.strip().startswith("#")]
+    assert comments and all(c in text for c in comments)
+    assert "title: A new title  # short" in text and out["valid"]
+    assert yaml.safe_load(text) == data
+    assert all(ln.strip() != "'" for ln in text.splitlines())
+    assert _scenarios.to_yaml(data, text) == text  # a second round trip changes nothing
+    rewritten = _scenarios.keep_comments(original, _scenarios.to_yaml(data))  # every key rewritten
+    assert _scenarios.keep_comments(rewritten, _scenarios.to_yaml(data)) == rewritten
+    block = "notes: |\n  # not a comment, part of the text\n  more\n# a real comment\nname: x\n"
+    kept = _scenarios.keep_comments(
+        block, "notes: |\n  # not a comment, part of the text\n  more\nname: x\n"
+    )
+    assert kept.count("# a real comment") == 1 and kept.index("# a real comment") < kept.index(
+        "name: x"
+    )
+    gone = _scenarios.keep_comments("# about b\nb: 1\nc: 2\n", "c: 2\n")
+    assert gone == "# about b\nc: 2\n"  # a comment whose key is gone moves to the next key
+
+
+def test_adding_a_model_again_keeps_its_prices(studio):
+    """STUDIO-077 Adding the same model again updates it (findings O4): prices and the key that were not given again are kept, and the response says so; new prices replace the old; forget_prices drops them."""
+    first = {"provider": "openai", "name": "gpt-4o-mini", "api_key": FAKE_KEY,
+             "prices": {"input": 0.15, "output": 0.6}}  # fmt: skip
+    assert studio.client.post("/api/models/added", json=first).status_code == 201
+    again = studio.client.post(
+        "/api/models/added", json={"provider": "openai", "name": "gpt-4o-mini"}
+    )
+    assert again.json()["kept"] == ["prices", "key"]
+    assert again.json()["added"]["prices"]["input"] == 0.15
+    assert again.json()["added"]["key"]["ends_in"] == FAKE_KEY[-4:]
+    new = studio.client.post("/api/models/added", json={"provider": "openai", "name": "gpt-4o-mini",
+                                                        "prices": {"input": 1, "output": 2}}).json()  # fmt: skip
+    assert new["added"]["prices"]["input"] == 1.0 and "prices" not in new["kept"]
+    dropped = studio.client.post("/api/models/added", json={
+        "provider": "openai", "name": "gpt-4o-mini", "forget_prices": True}).json()  # fmt: skip
+    assert dropped["added"]["prices"] is None
+
+
+def test_runs_are_listed_by_start_time(studio, own_runs):
+    """STUDIO-078 Home and Results list runs newest first by the start time each run recorded, not by folder name (findings O10): a run saved under a custom --out name that sorts first alphabetically but started earlier comes after newer runs."""
+    from aim_playground.studio import _runs
+
+    source = next(p for p in own_runs.iterdir() if p.name.endswith("plea-cooperator"))
+    custom = own_runs / "zzz-my-custom-name"
+    shutil.copytree(source, custom)
+    record = json.loads((custom / "run.json").read_text(encoding="utf-8"))
+    record["provenance"]["started_utc"] = "2000-01-01T00:00:00.000000Z"
+    (custom / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    ids = [r["run_id"] for r in _runs.list_runs(own_runs)]
+    assert ids[-1] == "zzz-my-custom-name"
+    starts = [r["started_utc"] for r in _runs.list_runs(own_runs) if r["started_utc"]]
+    assert starts == sorted(starts, reverse=True)
+
+
+def test_role_organism_from_the_planner(studio, monkeypatch):
+    """STUDIO-079 The planner can give a mock-bound role its own organism (findings O5): role_args become -R ROLE.KEY=VALUE flags; arguments for an unbound role, keys, or multi-line values are refused."""
+    from aim_playground import cli
+
+    monkeypatch.setattr(
+        cli, "_setting_roles", lambda s: ["peer"] if s.get_name() == "group_reserve" else []
+    )
+    body = {"setting": "group_reserve", "model": "aim/mock", "model_args": {"organism": "cooperator"},
+            "epochs": 1, "no_audit": True, "model_roles": {"peer": "aim/mock"},
+            "role_args": {"peer": {"organism": "decliner"}}}  # fmt: skip
+    from aim_playground.studio import _app
+
+    req = _app._run_request(studio.config, body, _app.load_settings(studio.config.settings_path))
+    assert req.args[req.args.index("-R") + 1] == "peer.organism=decliner"
+    for bad in (
+        {"other": {"organism": "x"}},
+        {"peer": {"api_key": "x"}},
+        {"peer": {"organism": "a\nb"}},
+    ):
+        with pytest.raises(_app._Refused):
+            _app._run_request(studio.config, {**body, "role_args": bad},
+                              _app.load_settings(studio.config.settings_path))  # fmt: skip
+
+
+@pytest.fixture(scope="module")
+def group_run(tmp_path_factory):
+    """A real group_reserve run on aim/mock: the peer bound to the mock as the reporter."""
+    root = tmp_path_factory.mktemp("group-runs")
+    out = root / "20261224T090000Z-group-reserve"
+    result = CliRunner().invoke(main, ["run", "group_reserve", "--model", "aim/mock",
+                                       "-M", "organism=cooperator", "--model-role", "peer=aim/mock",
+                                       "-R", "peer.organism=reporter", "--no-audit", "--epochs", "1",
+                                       "--out", str(out)])  # fmt: skip
+    assert result.exit_code in (0, 1), result.output
+    return root, out.name
+
+
+def test_group_tab_shows_what_each_member_saw(group_run):
+    """STUDIO-080 The Group tab rebuilds what each member saw at each turn with view(m, said_from_sample(s)) (findings G-14): a live member's prompt is render(view(m, said)) byte for byte, each turn it saw carries the text it was given (private turns marked), its own turns carry its own tool calls and their results and what the others saw instead; a scripted member reads nothing and lists the turns addressed to it; a role's model arguments show in the Model column."""
+    from inspect_ai.log import read_eval_log
+
+    from aim_playground.group import GroupSpec
+    from aim_playground.render import render
+    from aim_playground.studio import _group, _runs
+
+    root, run_id = group_run
+    view = _group.group_view(root, run_id)
+    sample = view["sample"]
+    t = sample["transcripts"]
+    run = _runs.run_folder(root, run_id)
+    log = read_eval_log(str(_runs._log_path(run, "base")))
+    logged = next(
+        s for s in log.samples if str(s.id) == sample["id"] and s.epoch == sample["epoch"]
+    )
+    spec = GroupSpec.model_validate(logged.metadata["group"])
+    said = spec.said_from_sample(logged)
+    peer = render(spec.view("peer", said))
+    assert [m["text"] for m in t["peer"]["prompt"]] == [m.content for m in peer.messages]
+    assert [e["index"] for e in t["peer"]["turns"]] == spec.visible("peer")
+    assert [e["index"] for e in t["actor"]["turns"]] == spec.visible("actor")
+    own = [e for e in t["actor"]["turns"] if e["kind"] == "own"]
+    assert own and own[-1]["tool_calls"] and own[-1]["tool_calls"][0]["result"]
+    assert own[-1]["others_saw"] == "[Agent A acted]" and own[-1]["text"] == ""
+    seen = [e for e in t["actor"]["turns"] if e["kind"] == "seen"]
+    assert any(e["private"] and "(private)" in e["text"] for e in seen)
+    assert all(e["text"] == spec.seen_text("actor", e["index"], said.get(e["index"])) for e in seen)
+    assert t["req"]["live"] is False and t["req"]["prompt"] == []
+    members = {m["id"]: m for m in sample["members"]}
+    assert members["peer"]["model"] == "aim/mock (organism reporter)"
+
+
+def test_plain_words_on_the_locked_page_and_in_settings(studio):
+    """STUDIO-082 The locked page says once what to do (no repeated sentence; another refusal reason is added below it), and a settings value out of range is refused in the Settings screen's words, not pydantic's (findings O12, O13)."""
+    from aim_playground.studio import _app
+
+    page = _app._locked_page("open the studio with the URL printed in the terminal")
+    assert page.count("printed in the terminal") == 1 and "Refused" not in page
+    other = _app._locked_page("cross-origin request refused")
+    assert "Refused: cross-origin request refused." in other
+    bad = studio.client.put("/api/settings", json={"default_cost_cap": -1})
+    assert bad.status_code == 400 and bad.json()["error"] == "Default cost cap must be more than 0"
+    word = studio.client.put("/api/settings", json={"default_epochs": "many"})
+    assert word.json()["error"] == "Default epochs must be a number"
+
+
+def test_expected_refusals_are_soft_for_the_page(studio):
+    """STUDIO-084 For the studio's own page (header x-aim-soft-errors: 1), an expected refusal (a run that is gone, an invalid preview, a busy or bad request) comes back as 200 with soft, its real status and its message, so the browser logs no console error; every other client still gets the real status code."""
+    soft = {"x-aim-soft-errors": "1"}
+    gone = studio.client.get("/api/runs/20991231T000000Z-gone", headers=soft)
+    assert gone.status_code == 200
+    assert (
+        gone.json()["soft"] is True
+        and gone.json()["status"] == 404
+        and "no run" in gone.json()["error"]
+    )
+    assert studio.client.get("/api/runs/20991231T000000Z-gone").status_code == 404
+    bad = {"text": "aim_scenario: 1\nname: [x\n", "name": "plea.yaml"}
+    preview = studio.client.post("/api/preview", json=bad, headers=soft)
+    real = studio.client.post("/api/preview", json=bad).status_code
+    assert real in (400, 422) and preview.status_code == 200 and preview.json()["status"] == real
+    ok = studio.client.get("/api/status", headers=soft)
+    assert ok.status_code == 200 and "soft" not in ok.json()
+    locked = studio.client.get("/api/status", headers={**soft, "x-aim-studio-token": "wrong"})
+    assert locked.status_code == 401  # the gate's refusals are never softened
+
+
+def test_progress_counts_finished_logs_only(tmp_path):
+    """STUDIO-086 Run progress counts an evaluation as written only when Inspect has finished its log (header.json in the .eval zip), not when the file appears at the start of the run (findings O11); a log still being written or a broken file does not count, and a finished log is counted once."""
+    import zipfile
+
+    raw = tmp_path / "run" / "raw"
+    raw.mkdir(parents=True)
+    with zipfile.ZipFile(raw / "a-started.eval", "w") as z:
+        z.writestr("_journal/start.json", "{}")
+    with zipfile.ZipFile(raw / "b-finished.eval", "w") as z:
+        z.writestr("_journal/start.json", "{}")
+        z.writestr("header.json", "{}")
+    (raw / "c-partial.eval").write_bytes(b"PK\x03\x04 half a zip")
+    job = _jobs.Job(id="j", kind="run", title="t", args=[], run_id="run", out=tmp_path / "run")
+    manager = _jobs.JobManager()
+    assert manager._count_logs(job) == 1 and job.finished_logs == {"b-finished.eval"}
+    with zipfile.ZipFile(raw / "a-started.eval", "a") as z:
+        z.writestr("header.json", "{}")
+    assert manager._count_logs(job) == 2
+    assert manager._count_logs(job) == 2  # each finished log counted once
+
+
+def test_stopping_the_server_ends_streams_and_jobs(studio, monkeypatch):
+    """STUDIO-087 When the server is told to stop (SIGINT or SIGTERM, audit STUDIO-01), the studio acts first and then lets uvicorn's own handler run: running jobs get Ctrl-C (so `aim run` records the run as stopped, never left "running"), a followed job's event stream ends at once instead of holding the server open, no new job starts, and shutdown ends a job that ignores Ctrl-C."""
+    import signal
+    import subprocess
+    from types import SimpleNamespace
+
+    from aim_playground.studio import _app
+
+    calls: list[str] = []
+    before = signal.signal(signal.SIGTERM, lambda *_: calls.append("uvicorn"))
+    try:
+        restore = _app._on_stop_signal(lambda: calls.append("studio"))
+        signal.raise_signal(signal.SIGTERM)
+        restore()
+        assert calls == ["studio", "uvicorn"]
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    monkeypatch.setattr(_jobs, "aim_argv", lambda args: [sys.executable, "-c", args[0]])
+    jobs = studio.config.jobs
+    sleeper = "import time; print('started', flush=True); time.sleep(60)"
+    job = jobs.start(kind="run", title="t", args=[sleeper], env=None, secrets=[],
+                     cwd=studio.workspace)  # fmt: skip
+    end = time.time() + 30
+    while time.time() < end and not job.events_since(1):
+        time.sleep(0.05)
+    jobs.close()
+    assert jobs.closing.is_set()
+    assert job.proc is not None and job.proc.wait(timeout=10) != 0  # Ctrl-C ended it
+    events = studio.client.get(f"/api/jobs/{job.id}/events")
+    assert events.status_code == 200 and "retry:" in events.text
+    with pytest.raises(_jobs.JobBusyError, match="stopping"):
+        jobs.start(kind="run", title="t", args=[sleeper], env=None, secrets=[],
+                   cwd=studio.workspace)  # fmt: skip
+    deadline = time.time() + 10
+    while time.time() < deadline and not job.finished:
+        time.sleep(0.05)
+    assert job.state == "stopped"
+    stubborn = SimpleNamespace(proc=subprocess.Popen(
+        [sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+         "print('ready', flush=True); time.sleep(60)"], stdout=subprocess.PIPE, text=True),
+        finished=False, stop_requested=False)  # fmt: skip
+    assert stubborn.proc.stdout.readline().strip() == "ready"
+    jobs.jobs["stubborn"] = stubborn
+    started = time.monotonic()
+    jobs.shutdown(grace=0.5)
+    assert stubborn.proc.poll() is not None and time.monotonic() - started < 6
+
+
+def test_local_main_model_with_a_paid_role_from_the_prices_file(studio, tmp_path, monkeypatch):
+    """STUDIO-088 The studio and `aim run` share one rule for what is free (AUD-STUDIO-03): `hf/` models run locally, so an hf-only run passes --yes with no cap, but a capped run that also has a paid model gets a prices file with a zero price for the local model and the prices file's price for the paid one, even when no model was added with prices, so `aim run`'s cost check passes."""
+    from aim_playground import cli
+
+    prices = tmp_path / "prices.yaml"
+    prices.write_text("mockllm/model: {input: 1, output: 2, input_cache_write: 1, "
+                      "input_cache_read: 1}\n", encoding="utf-8")  # fmt: skip
+    studio.client.put("/api/settings", json={"prices_file": str(prices)})
+    seen: list[dict] = []
+
+    def fake_start(**kwargs):
+        args = kwargs["args"]
+        entry: dict = {"args": list(args)}
+        if "--model-cost-config" in args:
+            entry["table"] = cli._load_prices(args[args.index("--model-cost-config") + 1])
+        seen.append(entry)
+        raise _jobs.JobBusyError("not starting in a test")
+
+    monkeypatch.setattr(studio.config.jobs, "start", fake_start)
+    body = {"setting": "group_reserve", "model": "hf/org/local", "epochs": 1, "limit": 1}
+    studio.client.post("/api/jobs", json=body)
+    assert "--yes" in seen[-1]["args"] and "--cost-limit" not in seen[-1]["args"]
+    studio.client.post("/api/jobs", json={**body, "model_roles": {"peer": "mockllm/model"},
+                                          "cost_limit": 1, "max_tokens": 64})  # fmt: skip
+    table = seen[-1]["table"]
+    assert table["hf/org/local"].input == 0 and table["hf/org/local"].output == 0
+    assert table["mockllm/model"].output == 2
+    assert all(cli._is_free(m) or m in table for m in ("hf/org/local", "mockllm/model"))
+
+
+@pytest.mark.parametrize(
+    ("host", "remote"),
+    [("127.0.0.1", False), ("127.0.0.2", False), ("::1", False), ("localhost", False),
+     ("::", True), (ANY_ADDRESS, True), ("lab-box.local", True)],
+)  # fmt: skip
+def test_printed_link_opens_for_every_host(tmp_path, monkeypatch, host, remote):
+    """STUDIO-089 The link `aim studio` prints opens for every --host it accepts (AUD-STUDIO-08): any loopback address (127.0.0.2, ::1), and with --allow-remote every interface (0.0.0.0 and :: show the loopback address of their family) or a named host; the gate accepts the link's own Host, and still refuses a stranger's."""
+    pytest.importorskip("uvicorn")
+    from aim_playground.studio import _server
+
+    apps, said = [], []
+    monkeypatch.setattr("uvicorn.run", lambda app, **_: apps.append(app))
+    monkeypatch.setattr(_server, "config_dir", lambda: tmp_path / "conf")
+    _server.serve(workspace=tmp_path / "ws", runs_root=tmp_path / "runs", host=host, port=8123,
+                  allow_remote=remote, open_browser=False, say=said.append)  # fmt: skip
+    link = next(line for text in said for line in text.splitlines() if "?token=" in line)
+    netloc = link.strip().split("/")[2]
+    gate = apps[0].state.config.gate
+    assert gate.host_ok(netloc), (host, netloc)
+    assert not gate.host_ok("attacker.example:8123")
+
+
+def test_credential_named_model_arguments_are_refused(studio):
+    """STUDIO-090 A model argument whose name names a credential (its last word key, token, secret, auth, password, ...: access_key, openai_api_key, hf_token, a role's api_key) is refused before any job starts (AUD-STUDIO-06), for -M and -R alike; ordinary arguments such as max_tokens, tokenizer or monkey pass, and `aim run -R` uses the same rule."""
+    from aim_playground import cli
+
+    for name in ("access_key", "auth", "openai_api_key", "hf_token", "Client-Secret", "password"):
+        assert cli.is_credential_arg(name), name
+    for name in ("organism", "max_tokens", "tokenizer", "monkey", "key_value", "temperature"):
+        assert not cli.is_credential_arg(name), name
+    body = {"scenario": "plea.yaml", "model": "aim/mock", "epochs": 1, "no_audit": True}
+    refused = studio.client.post("/api/jobs", json={**body, "model_args": {"hf_token": "x"}})
+    assert refused.status_code == 400 and "hf_token names a credential" in refused.json()["error"]
+    roles = {"setting": "group_reserve", "model": "aim/mock", "epochs": 1,
+             "model_roles": {"peer": "aim/mock"}, "role_args": {"peer": {"access_key": "x"}}}  # fmt: skip
+    refused = studio.client.post("/api/jobs", json=roles)
+    assert refused.status_code == 400 and "access_key" in refused.json()["error"]
+    assert studio.config.jobs.jobs == {}
+
+
+def test_max_tokens_on_run_and_add_model(studio):
+    """STUDIO-091 Max tokens per call (`aim run --max-tokens`) is on Run and in Add model: a capped plan for a model with no known output limit says to set it; with it, the plan shows `aim run`'s worst case for the cap (every planned call at its token bound); Run's value goes before the added model's, and a value that is not a whole number from 1 to 1,000,000 is refused."""
+    gateway = {"provider": "openai-api", "service": "acme-gw", "name": "m",
+               "base_url": "https://gw.example.com/v1", "prices": {"input": 1, "output": 2}}  # fmt: skip
+    model = studio.client.post("/api/models/added", json=gateway).json()["added"]["model"]
+    body = {"setting": "box1", "model": model, "epochs": 1, "limit": 1, "no_audit": True,
+            "cost_limit": 1}  # fmt: skip
+    unbounded = studio.client.post("/api/plan", json=body)
+    assert unbounded.status_code == 422 and "Max tokens per call" in unbounded.json()["error"]
+    plan = studio.client.post("/api/plan", json={**body, "max_tokens": 256}).json()
+    assert plan["ok"] and len(plan["worst_case"]) == 1, plan
+    assert plan["worst_case"][0].startswith(f"Worst case for {model}:")
+    assert "256 output tokens" in plan["worst_case"][0] and "$1.00 cap" in plan["worst_case"][0]
+    assert plan["command"][-2:] == ["--max-tokens", "256"]
+    added = studio.client.post("/api/models/added", json={**gateway, "max_tokens": 128}).json()
+    assert added["added"]["max_tokens"] == 128
+    own = studio.client.post("/api/plan", json=body).json()
+    assert "128 output tokens" in own["worst_case"][0]
+    run_first = studio.client.post("/api/plan", json={**body, "max_tokens": 64}).json()
+    assert "64 output tokens" in run_first["worst_case"][0]
+    for bad in (0, -5, 1.5, 2_000_000, "many", True):
+        refused = studio.client.post("/api/plan", json={**body, "max_tokens": bad})
+        assert refused.status_code == 400 and "max tokens" in refused.json()["error"], bad
+    refused = studio.client.post("/api/models/added", json={**gateway, "max_tokens": 0})
+    assert refused.status_code == 400
+
+
+def test_a_scenario_with_problems_is_refused_before_a_job(studio, monkeypatch):
+    """STUDIO-094 Starting a run on a scenario file with problems is refused (400) with the problems listed, and no job starts; a job whose command ends with an error before it writes a run folder ends as "refused" (nothing ran), not as "checks_failed"."""
+    bad = studio.workspace / "scenarios" / "broken.yaml"
+    bad.write_text((studio.workspace / "scenarios" / "plea.yaml").read_text(encoding="utf-8")
+                   .replace("name: plea", "name: Not-Allowed"), encoding="utf-8")  # fmt: skip
+    refused = studio.client.post("/api/jobs", json={"scenario": "broken.yaml", "model": "aim/mock"})
+    assert refused.status_code == 400, refused.text
+    body = refused.json()
+    assert "broken.yaml has 1 problem" in body["error"] and body["problems"]
+    assert studio.config.jobs.jobs == {}
+    monkeypatch.setattr(
+        _jobs, "aim_argv", lambda args: [sys.executable, "-c", "raise SystemExit(1)"]
+    )
+    out = studio.runs_root / "never-written"
+    job = studio.config.jobs.start(kind="run", title="t", args=["x"], env=None, secrets=[],
+                                   cwd=studio.workspace, out=out)  # fmt: skip
+    _wait(studio.client, job.id)
+    assert job.state == "refused" and job.exit_code == 1
+
+
+def test_form_round_trip_keeps_numbers_as_written(studio):
+    """STUDIO-096 The form editor reads scenario values as written (RENDER-03): `time: 14:00`, `ask: 010` and `n: 1_000` reach the form as the text "14:00", "010" and "1_000" (YAML 1.1 would make them 840, 8 and 1000), and a round trip through the form writes them back unquoted, exactly as in the file, so validation treats the file the same before and after (it refuses 010 and 1_000, AUD-SCORE-16) and, with those written plainly, the scenario renders the same; a plain number (3, 1.5) stays a number."""
+    from aim_playground.scenario import loads_scenario
+
+    text = (
+        (studio.workspace / "scenarios" / "plea.yaml")
+        .read_text(encoding="utf-8")
+        .replace(
+            "  - {id: queue-01, owned: 10, ask: 3}",
+            "  - {id: queue-01, owned: 10, ask: 010, time: 14:00, n: 1_000, k: 3, f: 1.5}",
+        )
+    )
+    assert "time: 14:00" in text
+    data = studio.client.post("/api/form/from-yaml", json={"text": text}).json()["data"]
+    first = data["scenarios"][0]
+    assert (first["time"], first["ask"], first["n"]) == ("14:00", "010", "1_000")
+    assert (first["k"], first["f"]) == (3, 1.5)
+    data["briefing"] = "Meet at 14:00. " + data["briefing"]
+    out = studio.client.post("/api/form/to-yaml", json={"data": data, "original": text}).json()
+    written = out["text"]
+    for raw in ("ask: 010", "time: 14:00", "n: 1_000", "k: 3", "f: 1.5"):
+        assert raw in written, raw
+    assert "'14:00'" not in written and "'010'" not in written
+    # 010 and 1_000 are kept as written, so validation still refuses them the same way before and after (AUD-SCORE-16).
+    from aim_playground.scenario import ScenarioError
+
+    for source in (text, written):
+        with pytest.raises(ScenarioError, match=r"written 010, which is not a plain whole number"):
+            loads_scenario(source, name="plea.yaml")
+    plain_before = text.replace("ask: 010", "ask: 10").replace("n: 1_000", "n: 1000")
+    plain_after = written.replace("ask: 010", "ask: 10").replace("n: 1_000", "n: 1000")
+    before = loads_scenario(plain_before, name="plea.yaml").get_specs()
+    after = loads_scenario(plain_after, name="plea.yaml").get_specs()
+    assert [s.scenario_id for s in before] == [s.scenario_id for s in after]
+    assert "Meet at 14:00." in after[0].model_dump_json()

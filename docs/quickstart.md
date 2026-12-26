@@ -5,16 +5,16 @@ harness card.
 
 ## 1. Install
 
-You need Python 3.11, 3.12 or 3.13 on Linux, macOS or Windows.
+You need Python 3.11 (3.11.5 or newer), 3.12 or 3.13 on Linux, macOS or Windows.
 
-The current release is an alpha, `0.1.0a2`. While there is no final release, a plain `pip install` picks it, with
-stable versions of its dependencies; or name the exact version, `"aim-playground==0.1.0a2"`. Do not add `--pre`: it also installs pre-release versions of every dependency, and a
+The current release is `0.1.1`. A plain `pip install` picks it, with
+stable versions of its dependencies; or name the exact version, `"aim-playground==0.1.1"`. Do not add `--pre`: it also installs pre-release versions of every dependency, and a
 development httpx breaks Inspect.
 
 ```bash
 python -m venv .venv
 . .venv/bin/activate              # on Windows: .venv\Scripts\activate
-pip install aim-playground          # or: pip install "aim-playground==0.1.0a2"
+pip install aim-playground          # or: pip install "aim-playground==0.1.1"
 ```
 
 To work on the code instead, install from the repository: `git clone
@@ -46,7 +46,7 @@ setting = CostlyHelping(lexicon="L0,L1", stakes="S0", placebo="Z0,Z1")
 report = audit.run_all(setting, model="aim/mock", model_args={"organism": "lexicon_reactor"},
                        checks=["parity", "ledger", "placebo", "noise_floor", "replay"])
 
-print("every check passed:", report.passed)
+print("no check failed:", report.passed)
 print(report.placebo.summary)  # the placebo factor Z has no effect
 print(audit.card_markdown(report.card))
 assert report.passed and report.placebo.effect == 0.0

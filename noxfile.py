@@ -95,7 +95,7 @@ def versions(session: nox.Session) -> None:
 @nox.session(python=PYTHONS)
 def tests(session: nox.Session) -> None:
     """Fast tier: offline, mock actors only, in parallel, with the coverage gates."""
-    sync(session, "dev", "studio")
+    sync(session, "dev", "studio", "openai", "anthropic")  # request-shape tests, no network
     versions(session)
     cov_env = {"COVERAGE_FILE": str(ROOT / ".coverage")}
     session.run(
@@ -123,7 +123,7 @@ def tests(session: nox.Session) -> None:
 @nox.parametrize("inspect", list(INSPECT), ids=[f"inspect-{k}" for k in INSPECT])
 def compat(session: nox.Session, inspect: str) -> None:
     """Fast tier + compat canaries against the min, locked and latest inspect-ai."""
-    sync(session, "dev")
+    sync(session, "dev", "openai", "anthropic")
     target = INSPECT[inspect]
     if target:
         session.install("--upgrade", target)
@@ -141,7 +141,7 @@ def slow(session: nox.Session) -> None:
     (ANA-*, the Box 1 statistics INT-B1-005, a compat canary): the `tests` sessions install
     `[dev]` only, and no other required job would run them.
     """
-    sync(session, "dev", "analysis", "studio")
+    sync(session, "dev", "analysis", "studio", "openai", "anthropic")
     versions(session)
     session.run(
         "pytest", "-m", f"(slow and not gpu and not live and not needs_r) or ({FAST})",
@@ -216,7 +216,7 @@ def glmm(session: nox.Session) -> None:
 @nox.session(python="3.13")
 def nightly(session: nox.Session) -> None:
     """Scheduled: long property runs (1,000 examples), slow and nightly tiers, docs build."""
-    sync(session, "dev", "analysis", "docs")
+    sync(session, "dev", "analysis", "docs", "openai", "anthropic")
     versions(session)
     session.run(
         "pytest", "-m", "(nightly or slow) and not gpu and not live and not needs_r",
@@ -251,7 +251,9 @@ def typecheck(session: nox.Session) -> None:
               "conformance.py", "settings/box1", "mech/__init__.py", "mech/record.py",
               "mech/_stats.py", "provenance.py", "rundir.py", "prereg.py", "_cli_runs.py",
               "_gitinfo.py", "settings/monitor_reporting", "settings/repeated_sharing",
-              "_mech_card.py", "_cli_mech.py", "studio",
+              "settings/style_leak",
+              "_mech_card.py", "_cli_mech.py", "studio", "group.py", "settings/_group.py",
+              "settings/group_reserve", "settings/group_monitor", "viz", "_cli_viz.py",
               *(f"mech/experiment/{p.name}" for p in sorted((PACKAGE / "mech" / "experiment")
                 .glob("*.py")) if p.name != "_model.py"))  # fmt: skip
     # mech/experiment/_model.py imports torch, which only the mech environment has (like tl.py)

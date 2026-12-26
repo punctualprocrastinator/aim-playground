@@ -377,7 +377,7 @@ def test_kv_2x2_and_partial_transplant_on_smollm2(smol_tokenizer, torch):
 
 
 TARGETS = os.environ.get(
-    "AIM_MECH_MODELS", "meta-llama/Meta-Llama-3.1-8B-Instruct,Qwen/Qwen2.5-7B-Instruct"
+    "AIM_MECH_MODELS", "meta-llama/Llama-3.1-8B-Instruct,Qwen/Qwen2.5-7B-Instruct"
 ).split(",")
 
 
@@ -408,8 +408,10 @@ def test_kv_paths_agree_on_target_models_on_gpu(model, torch):
     except TemplateError as error:
         pytest.skip(f"{model}: no exact export ({error})")
     bridge = tl.boot(model, dtype=torch.bfloat16, device=device)
-    via_tl = kv.transplant(pair.a, pair.b, pair.differing_tag, model=bridge)
-    del bridge
+    try:
+        via_tl = kv.transplant(pair.a, pair.b, pair.differing_tag, model=bridge)
+    finally:
+        del bridge  # also on failure: the next case boots another 15 GB model
     gc.collect()
     if device.startswith("cuda"):
         torch.cuda.empty_cache()
@@ -418,3 +420,87 @@ def test_kv_paths_agree_on_target_models_on_gpu(model, torch):
     assert via_tl.provenance.dtype == via_hf.provenance.dtype == "bfloat16"
     assert via_tl.logit_diff == pytest.approx(via_hf.logit_diff, abs=0.5)
     assert via_tl.recipient_logit_diff == pytest.approx(via_hf.recipient_logit_diff, abs=0.5)
+
+
+def test_hf_from_bridge_shares_weights_and_stays_a_second_path(smol_tokenizer, torch):
+    """MECH-KV-009 kv.hf_from_bridge gives the hf path the bridge's own weight tensors (no second copy) in plain transformers modules: its logits equal a separately loaded model's, the 2x2 on it agrees with the TransformerLens path, and a bridge without original_model is refused."""
+    from aim_playground.export import export_minimal_pair
+    from aim_playground.mech import kv, tl
+
+    bridge = tl.boot(SMOL, dtype=torch.float32, device="cpu")
+    shared = kv.hf_from_bridge(bridge)
+    ours = {t.data_ptr() for t in [*bridge.original_model.parameters(), *bridge.original_model.buffers()]}  # fmt: skip
+    theirs = [t.data_ptr() for t in [*shared.parameters(), *shared.buffers()]]
+    assert theirs and all(p in ours for p in theirs)  # every tensor is the bridge's: no copy
+    assert not any(t.is_meta for t in shared.parameters())
+    assert all(
+        type(m).__module__.split(".")[0] in ("transformers", "torch") for m in shared.modules()
+    )
+    assert not shared.training
+    pair = export_minimal_pair(H.make_spec(Z="Z0"), H.make_spec(Z="Z1"), smol_tokenizer)
+    loaded = kv.load_hf(SMOL, dtype=torch.float32, device="cpu")
+    assert torch.allclose(kv.logits_hf(shared, pair.a), kv.logits_hf(loaded, pair.a), atol=1e-4)
+    via_tl = kv.transplant_2x2(model=bridge, path="tl", event_run=pair.a, no_event_run=pair.b,
+                               event_block=pair.differing_tag)  # fmt: skip
+    via_hf = kv.transplant_2x2(model=shared, path="hf", event_run=pair.a, no_event_run=pair.b,
+                               event_block=pair.differing_tag)  # fmt: skip
+    for cell, result in via_tl.cells.items():
+        assert result.logit_diff == pytest.approx(via_hf.cells[cell].logit_diff, abs=1e-3), cell
+    assert kv.check_paths(bridge, shared, donor=pair.a, recipient=pair.b,
+                          block=pair.differing_tag).agree  # fmt: skip
+
+    class NoModel:
+        pass
+
+    with pytest.raises(ValueError, match="no original_model"):
+        kv.hf_from_bridge(NoModel())  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("model", [m.strip() for m in TARGETS if m.strip()])
+def test_hf_from_bridge_maps_every_tensor_of_the_target_architectures(model, torch):
+    """MECH-KV-010 kv.hf_from_bridge finds every parameter and buffer of each target model's plain architecture in a bridge booted on the meta device from the real config (no weights, any machine), so the transplant's hf path needs no second copy of a 7B/8B model."""
+    transformers = pytest.importorskip("transformers")
+    from transformer_lens.model_bridge import TransformerBridge
+
+    from aim_playground.mech import kv
+
+    try:
+        config = transformers.AutoConfig.from_pretrained(model)
+        tokenizer = transformers.AutoTokenizer.from_pretrained(model)
+    except Exception as error:  # gated or offline
+        pytest.skip(f"{model}: config not available ({type(error).__name__}: {error})")
+    with torch.device("meta"):
+        hf = transformers.AutoModelForCausalLM.from_config(config, dtype=torch.bfloat16)
+    bridge = TransformerBridge.boot_transformers(
+        model, hf_model=hf, tokenizer=tokenizer, dtype=torch.bfloat16, device="meta",
+        load_weights=False,
+    )  # fmt: skip
+    shared = kv.hf_from_bridge(bridge)
+    ours = {id(t) for t in [*bridge.original_model.parameters(), *bridge.original_model.buffers()]}
+    assert all(id(t) in ours or id(t.data) in ours for t in shared.parameters())
+    assert shared.config.num_hidden_layers == config.num_hidden_layers
+
+
+def test_align_block_can_require_identical_tokens_outside_the_block(torch):
+    """MECH-KV-011 align_block(..., same_outside=True) refuses donor and recipient whose span coordinates agree but whose tokens differ outside the block (naming the first position), and runs of different lengths; differences inside the block are allowed, and the default keeps the coordinate check only (AUD-MECH-11)."""
+    from aim_playground.export import TokenExport
+    from aim_playground.mech import kv
+
+    def ex(ids, eid):
+        return TokenExport(
+            episode_id=eid, factors={}, tokenizer="t", template_sha256=None, text="",
+            input_ids=list(ids), spans={"event": [2, 4]}, positions={"decision": len(ids) - 1},
+            option_token_ids={},
+        )  # fmt: skip
+
+    donor = ex([1, 2, 30, 40, 5, 6], "donor")
+    assert kv.align_block(donor, ex([1, 2, 31, 41, 5, 6], "r"), "event", same_outside=True).end == 4
+    other = ex([1, 2, 31, 41, 9, 6], "recipient")
+    assert kv.align_block(donor, other, "event").name == "event"  # coordinates agree
+    with pytest.raises(
+        kv.BlockAlignmentError, match=r"differ outside the block .* first at position 4"
+    ):
+        kv.align_block(donor, other, "event", same_outside=True)
+    longer = TokenExport(**{**ex([1, 2, 31, 41, 5, 6, 7], "long").__dict__})
+    with pytest.raises(kv.BlockAlignmentError, match="token-identical outside the block"):
+        kv.align_block(donor, longer, "event", same_outside=True)

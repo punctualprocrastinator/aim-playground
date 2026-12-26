@@ -246,3 +246,48 @@ def test_record_hashes_of_the_golden_log_are_unchanged():
         "2e111969d17d70a02853006fa10a4ac987f983a619ad6f228b434396527567b9"
     )
     assert receipt.run_root == "95ed426351184b8ebf1161f9ce12e09a8029d95db2f3dbfa392e01f8367621e8"
+
+
+def test_private_generate_config_reader_still_works(tmp_path):
+    """COMPAT-020 The private reader of the eval's generate config that `group.py` uses for per-member seeds still returns the run's seed inside a solver, and the controller's per-epoch seed (set through the private setter) reaches that sample's calls only (COMPAT.md exception)."""
+    from inspect_ai import Task
+    from inspect_ai import eval as inspect_eval
+    from inspect_ai.dataset import Sample
+    from inspect_ai.model import get_model
+    from inspect_ai.solver import solver
+
+    from aim_playground.group import _run_seed  # pyright: ignore[reportPrivateUsage]
+
+    seen = []
+
+    @solver
+    def probe():
+        async def solve(state, generate):
+            seen.append(_run_seed())
+            return state
+
+        return solve
+
+    model = get_model("aim/mock", memoize=False)  # a ready-made model: its own config has no seed
+    (log,) = inspect_eval(Task(dataset=[Sample(input="x")], solver=probe()), model=model,
+                          seed=11, display="none", log_dir=str(tmp_path))  # fmt: skip
+    assert log.status == "success" and seen == [11]
+
+    from aim_playground.controller import _seed_epoch  # pyright: ignore[reportPrivateUsage]
+    from aim_playground.provenance import epoch_seed
+
+    @solver
+    def seeded():  # as an agent actor does: a call on the active model, no explicit config
+        async def solve(state, generate):
+            _seed_epoch(state.epoch)
+            await get_model().generate(state.input_text)
+            return state
+
+        return solve
+
+    (log,) = inspect_eval(Task(dataset=[Sample(input="x")], solver=seeded()),
+                          model=get_model("aim/mock", memoize=False), epochs=3, seed=11,
+                          display="none", log_dir=str(tmp_path))  # fmt: skip
+    assert log.status == "success"
+    by_epoch = sorted(e.config.seed for s in log.samples for e in s.events if e.event == "model")
+    assert by_epoch == sorted(epoch_seed(11, e) for e in (1, 2, 3))

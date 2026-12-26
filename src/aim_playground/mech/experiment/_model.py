@@ -39,7 +39,7 @@ from ..record import ActivationSet
 from .config import MechConfig, TransplantSection
 from .targets import position_index, resolve_span
 
-__all__ = ["Loaded", "load"]
+__all__ = ["Loaded", "check_device", "hardware", "load", "release"]
 
 DTYPES: dict[str, torch.dtype] = {
     "float32": torch.float32,
@@ -119,33 +119,100 @@ class Loaded:
         return device
 
     def hf(self, config: MechConfig) -> Any:
-        """The same weights as a plain Hugging Face model (the K/V transplant's second path)."""
-        if self._hf is None:
-            from transformers import AutoModelForCausalLM
+        """The same weights as a plain Hugging Face model (the K/V transplant's second path).
 
-            m = config.model
-            model: Any = AutoModelForCausalLM.from_pretrained(
-                m.id, revision=m.revision, dtype=DTYPES[m.dtype]
-            )
-            self._hf = model.to(m.device).eval()
+        Built by `aim_playground.mech.kv.hf_from_bridge` around the bridge's own tensors: no
+        second copy of the weights (a 7B model in bfloat16 would need 15 GB more).
+        """
+        if self._hf is None:
+            self._hf = kv.hf_from_bridge(self.bridge)
         return self._hf
 
 
+_LOADED: dict[tuple[str, str | None, str, str], Loaded] = {}
+"""The model this process booted last, by (id, revision, dtype, device): loaded once, reused."""
+
+
+def release() -> None:
+    """Drop the model `load` keeps for reuse and return its memory to the device."""
+    _LOADED.clear()
+    import gc
+
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def check_device(device: str) -> None:
+    """Refuse a device torch cannot use, before anything is loaded or written.
+
+    Raises:
+        ValueError: ``cuda`` or ``cuda:N`` without a CUDA device (or past the last one), or
+            ``mps`` where torch has no MPS backend.
+    """
+    kind, _, index = device.partition(":")
+    if kind == "cuda":
+        if not torch.cuda.is_available():
+            raise ValueError(
+                f"device {device!r} but torch {torch.__version__} sees no CUDA device; install a "
+                'CUDA build of torch (docs/dev/gpu-day.md §2), or set [model] device = "cpu" '
+                'and dtype = "float32" to rehearse on a CPU'
+            )
+        count = torch.cuda.device_count()
+        if index and int(index) >= count:
+            raise ValueError(f"device {device!r} but torch sees {count} CUDA device(s)")
+    elif kind == "mps" and not torch.backends.mps.is_available():
+        raise ValueError(f"device {device!r} but torch has no MPS backend here")
+
+
 def load(config: MechConfig) -> Loaded:
-    """Boot the configured model on its device and dtype and run the hook-name canary."""
+    """Boot the configured model on its device and dtype and run the hook-name canary.
+
+    The weights are loaded once per process: a second call with the same model id, revision,
+    dtype and device returns the same `Loaded` (`examples/mech/run_example.py` runs every step
+    on one copy). A call for another model first drops the one held, so two never coexist.
+    """
+    m = config.model
+    key = (m.id, m.revision, m.dtype, m.device)
+    if key in _LOADED:
+        return _LOADED[key]
+    check_device(m.device)
+    release()
     from transformers import AutoTokenizer
 
-    m = config.model
     tokenizer = AutoTokenizer.from_pretrained(m.id, revision=m.revision)
     bridge = TransformerBridge.boot_transformers(
         m.id, dtype=DTYPES[m.dtype], device=m.device, tokenizer=tokenizer, revision=m.revision
     )
     bridge.eval()
     tl.check_hook_names(bridge)
-    return Loaded(
+    loaded = Loaded(
         bridge=bridge, tokenizer=tokenizer, model=m.id, revision=resolve_revision(m.id, m.revision),
         dtype=m.dtype, device=m.device,
     )  # fmt: skip
+    _LOADED[key] = loaded
+    return loaded
+
+
+def hardware(loaded: Loaded) -> dict[str, Any]:
+    """Where the run ran: device name, CUDA build, and peak device memory (GiB) on a GPU.
+
+    The peak is `torch.cuda.max_memory_allocated` since the process started (weights included),
+    so a run that did not fit says how far it got; on a CPU only the name and threads are known.
+    """
+    device = loaded.device_obj
+    out: dict[str, Any] = {"device": str(device), "torch": torch.__version__,
+                           "torch_cuda": torch.version.cuda}  # fmt: skip
+    if device.type == "cuda":
+        props = torch.cuda.get_device_properties(device)
+        out |= {
+            "device_name": props.name,
+            "total_memory_gib": round(props.total_memory / 2**30, 2),
+            "peak_memory_gib": round(torch.cuda.max_memory_allocated(device) / 2**30, 2),
+        }
+    else:
+        out |= {"device_name": device.type, "threads": torch.get_num_threads()}
+    return out
 
 
 # --- readout -------------------------------------------------------------------------------------
@@ -365,7 +432,7 @@ def _section(config: MechConfig) -> TransplantSection:
 
 def align(donor: TokenExport, recipient: TokenExport, event: str) -> None:
     """Refuse a pair whose event block does not line up (`aim_playground.mech.kv.align_block`)."""
-    kv.align_block(donor, recipient, event)
+    kv.align_block(donor, recipient, event, same_outside=True)
 
 
 def transplant_2x2(
@@ -399,7 +466,8 @@ def check_paths(
         atol=atol,
     )  # fmt: skip
     return {"max_abs_diff": result.max_abs_diff, "agree": result.agree,
-            "same_argmax": result.same_argmax}  # fmt: skip
+            "same_argmax": result.same_argmax,
+            "readout_abs_diff": abs(result.tl.logit_diff - result.hf.logit_diff)}  # fmt: skip
 
 
 def _numpy(tensor: torch.Tensor) -> NDArray[np.float32]:

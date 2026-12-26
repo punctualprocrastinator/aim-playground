@@ -22,12 +22,26 @@ and reproduces their published effects.
 from ..audit._stats import noise_band
 from ._box1 import BOX1_TERMS, box1_effects
 from ._frame import COLUMNS, to_frame
-from ._inference import TostResult, clustered_se, paired_difference, power_paired, tost_paired
+from ._inference import (
+    MIN_EQUIVALENCE_CLUSTERS,
+    TostResult,
+    clustered_se,
+    paired_difference,
+    power_paired,
+    tost_paired,
+)
 from ._multiple import adjust, saturated_cells
-from ._paired import Effect, PairedResult, paired_interaction
+from ._paired import (
+    MIN_NORMAL_CLUSTERS,
+    Effect,
+    PairedResult,
+    paired_interaction,
+)
 from ._spec_curve import GRID_KEYS, SpecCurveResult, spec_curve
 
 __all__ = [
+    "MIN_EQUIVALENCE_CLUSTERS",
+    "MIN_NORMAL_CLUSTERS",
     "BOX1_TERMS",
     "COLUMNS",
     "Effect",

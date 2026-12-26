@@ -46,7 +46,8 @@ def test_tool_call_is_scored(tmp_path):
 
 def test_text_only_reply_is_counted_not_hidden(tmp_path):
     log = run(None, tmp_path)  # mock default: plain text, no tool call
-    assert metric(log, "help") == 0.0
+    # no usable action: `help` is unscored (None), never 0.0 "did not help" (audit E1)
+    assert all(s.scores["allocation"].value["help"] is None for s in log.samples)
     assert audit.ledger(log)["no_action"] == 8
 
 

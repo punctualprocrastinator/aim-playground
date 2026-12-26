@@ -19,6 +19,29 @@ Proxies used:
 Times are wall-clock on this machine, sometimes with another job running (marked); GPU times are rough
 extrapolations, not measurements.
 
+## 2026-12-23 addendum: the `aim mech` recipe and the Friday checklist (CPU)
+
+The experiment layer (`aim mech`, runbook §M) shipped after the first rehearsal, so it was rehearsed separately on
+the same kind of container (4 CPUs, 15 GB RAM, no CUDA; torch 2.15.0+cu132, transformers 5.23.0, TransformerLens
+4.5.0, `OMP_NUM_THREADS=4`). No paid API, no Hugging Face token.
+
+| Checklist step | Run here (proxy or real) | Result | CPU time | Remains GPU-only |
+|---|---|---|---|---|
+| A. mech env | `nox -s mech` from the lock (fresh) | built; `torch.cuda.is_available()` False | 4 min | the cu132 wheel against the owner's driver |
+| B. downloads with `allow_patterns` | file lists read from the Hub (no download) | Qwen2.5-7B keeps 15.24 GB, nothing dropped; Llama-3.1-8B keeps 16.1 GB and **drops `original/consolidated.00.pth` (16.06 GB)**; SmolLM2 drops 1.7 GB of ONNX | seconds | the downloads |
+| C. GPU tests | `nox -s mech` (SmolLM2 on CPU) | 52 passed, 8 skipped (the 7B/8B cases: "no CUDA device"; gated Llama configs), doctests pass | 4 min | MECH-013, MECH-028, MECH-KV-008 on the targets |
+| D. configs on the targets | real tokenizers and configs, no weights: Qwen/Qwen2.5-7B-Instruct and the ungated mirror unsloth/Meta-Llama-3.1-8B-Instruct (MEXP-035, MECH-017, MECH-KV-010) | 16 prompts (149–165 tokens Qwen, 170–183 Llama), positions p1–p4 and the steering span resolve, letters single tokens, 8 aligned transplant pairs, layer 16 exists (28 and 32 layers); the shared-weight hf path maps every tensor of both architectures | 10 s | the weights |
+| D. the GPU config end to end | `queue_plea_gpu.toml` unchanged except `id = SmolLM2-135M-Instruct`, `device = "cpu"` (still bfloat16, all layers, 2 seeds, 8 random directions), through `run_example.py` | **found:** `path_agreement` FAILED (full-row max 0.656 > 0.5) while every readout agreed within 0.125 and every argmax matched; a separately loaded HF model gave 0.75, so not caused by the weight sharing. Fixed (MEXP-037). Rerun: **exit 0**, every check passes (`finite_readout`, `zero_alpha_*`, `full_transplant` 0.0, `path_agreement` 0.125 on 8 pairs), known limit `patch_by_name` | 6.5 min (record 0.1, probe 0.2, steer 3.6, patch 2.1, transplant 0.5) | the 7B/8B numbers, times and memory |
+| D. weight loads | the CPU config through `run_example.py`, boots counted | **found:** 4 boots (one per step) and a second HF copy for the transplant; now 1 boot and 0 copies (MEXP-032, MECH-KV-009) | 67 s | peak memory on the card |
+| D. `device = "cuda"` without CUDA | CPU config with `device = "cuda"` | **found:** a traceback from transformers after the config was read; now refused, exit 2, no folder (MEXP-034) | 6 s | nothing |
+| A–E as written | the checklist's blocks A, D (with `queue_plea_cpu.toml`) and E, literally, with `AIM_RUNS_DIR` in a temp folder | all run: `uv sync` into `.venv-mech`, `hf auth whoami` ("Not logged in" without a token), `aim mech validate` exit 0, six folders, the summary table, one zip per folder, the report's `mechanistic.md` found by the glob | 2 min | the GPU and the 7B/8B config |
+| F. open-model halves | `--dry-run` of both commands with `hf/Qwen/Qwen2.5-7B-Instruct -M device=cuda:0`; the smoke run with `hf/HuggingFaceTB/SmolLM2-135M-Instruct -M device=cpu` | dry runs plan with no prices (paid total $0.00) and refuse `cuda:0` without CUDA; the smoke run exits 0, `dv` known limit "32 of 32 samples have no defined 'target_begun_first'" (as §5.3 expects) | 2.4 min | the 7B runs |
+| E. summaries | `examples/mech/summarize_runs.py` on the rehearsal folders | one table per folder, exit 0 (1 on the failed `path_agreement` before the fix) | seconds | nothing |
+
+GPU forward passes per model for the recipe: about 3,300 (steering and ablation) + 900–1,050 (patching) + the
+transplant; on the CPU with SmolLM2 in bf16 a pass took about 66 ms. The GPU times in the checklist are
+extrapolations.
+
 ## Step by step
 
 | Runbook step | Run here (proxy or real) | Result | CPU time | Remains GPU-only |

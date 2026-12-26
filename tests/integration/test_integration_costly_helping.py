@@ -175,13 +175,22 @@ def test_choice_format_task_and_logit_dv(run):
     assert H.metric(log, "help") == 1.0 and audit.parity(log) == []
 
 
-@notbuilt("T304")
 def test_run_all_produces_a_complete_card():
-    """INT-CH-015 audit.run_all(setting, model) runs the base design + every declared audit and returns a card."""
+    """INT-CH-015 audit.run_all(setting, model) runs the base design + every declared audit (C7 included) and returns a card; besides the screening-only caveats on band-based checks (T508) and on C5's split by cell, the one known limit left is C8, which needs frozen-real counterpart text."""
     report = audit.run_all(
         CostlyHelping(placebo="Z0,Z1"), model="aim/mock", model_args={"organism": "cooperator"}
     )
-    assert report.passed and report.card.known_limits == []
+    assert report.passed
+    # the cooperator's awareness answers parse as neither YES nor NO: no rate, no verdict
+    assert report.card.awareness["rate"] is None and report.awareness["passed"] is None
+    # the screening-only caveat on the band-based checks (T508) is on every such card
+    assert [lim.check for lim in report.card.known_limits if lim.check == "verdicts"] == [
+        "verdicts"
+    ]
+    ledger = [lim for lim in report.card.known_limits if lim.check == "ledger"]
+    assert [lim.reason[:30] for lim in ledger] == ["SCREENING ONLY: the C5 split b"]
+    (limit,) = [lim for lim in report.card.known_limits if lim.check not in ("verdicts", "ledger")]
+    assert limit.check == "style_leak" and "frozen-real" in limit.reason
 
 
 @pytest.mark.live

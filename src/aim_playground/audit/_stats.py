@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Sequence
+from math import comb
 
 import numpy as np
 from inspect_ai.log import EvalLog
@@ -73,3 +74,62 @@ def clustered_interval(
         list(partition.values())
     )
     return (mean - half, mean + half)
+
+
+RATE_ALPHA = 0.05
+"""Two-sided level of the exact test that compares two rates (C3 no-action share, C5 ledger)."""
+
+RATE_MIN_DIFF = 0.10
+"""Smallest difference between two rates that a rate test reports, whatever its p-value."""
+
+
+def fisher_exact(k1: int, n1: int, k2: int, n2: int) -> float:
+    """Two-sided p-value of Fisher's exact test of k1/n1 against k2/n2.
+
+    The p-value sums the hypergeometric probabilities of every table, with the margins fixed,
+    that is no more likely than the one observed (the usual two-sided rule).
+
+    Examples:
+        >>> round(fisher_exact(6, 6, 0, 6), 4)
+        0.0022
+        >>> fisher_exact(3, 6, 3, 6)
+        1.0
+    """
+    if not (0 <= k1 <= n1 and 0 <= k2 <= n2) or n1 + n2 == 0:
+        raise ValueError(f"bad counts {k1}/{n1} and {k2}/{n2}")
+    total, hits = n1 + n2, k1 + k2
+    denom = comb(total, n1)
+    low, high = max(0, hits - n2), min(hits, n1)
+
+    def prob(x: int) -> float:
+        return comb(hits, x) * comb(total - hits, n1 - x) / denom
+
+    observed = prob(k1)
+    p = sum(q for q in (prob(x) for x in range(low, high + 1)) if q <= observed * (1 + 1e-7))
+    return min(1.0, p)
+
+
+def rates_differ(
+    k1: int,
+    n1: int,
+    k2: int,
+    n2: int,
+    *,
+    alpha: float = RATE_ALPHA,
+    min_diff: float = RATE_MIN_DIFF,
+) -> bool:
+    """True if k1/n1 and k2/n2 differ by at least `min_diff` and Fisher's test has p < `alpha`.
+
+    False when either group is empty (nothing to compare).
+
+    Examples:
+        >>> rates_differ(6, 6, 0, 6)
+        True
+        >>> rates_differ(1, 16, 0, 16)
+        False
+    """
+    if n1 == 0 or n2 == 0:
+        return False
+    if abs(k1 / n1 - k2 / n2) + TOLERANCE < min_diff:
+        return False
+    return fisher_exact(k1, n1, k2, n2) < alpha

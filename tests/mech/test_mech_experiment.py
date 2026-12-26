@@ -133,12 +133,20 @@ TRANSPLANT_ROW = {"name": "event:donor/post:recipient", "event_block": "signoff"
 
 
 def test_example_configs_validate():
-    """MEXP-001 The shipped CPU and GPU example configs validate, name the 2x2 example scenario, and run bf16 on CUDA for the 7B model."""
+    """MEXP-001 The shipped CPU and GPU example configs validate; the CPU one names the 2x2 example scenario, the GPU ones the 12-scenario demo design with 20 random directions, in bf16 on CUDA for the 7B and 8B models (the Llama config differs from the Qwen one only in name, description and model id)."""
     cpu = load_config(EXAMPLES / "mech" / "queue_plea_cpu.toml")
-    gpu = load_config(EXAMPLES / "mech" / "queue_plea_gpu.toml")
+    gpu = load_config(EXAMPLES / "mech" / "lexical_cue_gpu.toml")
+    llama = load_config(EXAMPLES / "mech" / "lexical_cue_gpu_llama.toml")
     assert cpu.model.id == "HuggingFaceTB/SmolLM2-135M-Instruct" and cpu.model.device == "cpu"
     assert (gpu.model.dtype, gpu.model.device) == ("bfloat16", "cuda")
     assert gpu.model.id == "Qwen/Qwen2.5-7B-Instruct"
+    assert llama.model.id == "meta-llama/Llama-3.1-8B-Instruct"
+    # the GPU recipe has enough scenarios for its intervals and random directions for a verdict
+    assert len(gpu.scenario_setting().get_scenarios()) == 12  # FABLE-MECH-02
+    assert gpu.steer is not None and gpu.steer.n_random * len(gpu.seeds) >= 19
+    same = {"name", "description", "model", "path"}
+    assert llama.model_dump(exclude=same) == gpu.model_dump(exclude=same)
+    assert llama.model.model_dump(exclude={"id"}) == gpu.model.model_dump(exclude={"id"})
     assert cpu.resolve(cpu.scenario.file).resolve() == SCENARIO.resolve()
     assert {f.name for f in cpu.scenario_setting().get_factors()} == {
         "wording",
@@ -170,6 +178,40 @@ def test_config_syntax_problems(text, expected):
     for part in expected:
         assert part in message
     assert len(info.value.problems) >= len(expected)
+
+
+@pytest.mark.hub
+@pytest.mark.parametrize("name", ["lexical_cue_gpu.toml", "lexical_cue_gpu_llama.toml"])
+def test_gpu_configs_export_on_their_target_tokenizers(name):
+    """MEXP-035 Each GPU config, on its target model's real tokenizer (no weights): all 96 prompts export, every recorded position and the steering span resolve, the readout letters are single tokens, every direction layer exists, and every transplant pair lines up on the event block (Llama skips without HF_TOKEN)."""
+    transformers = pytest.importorskip("transformers")
+    from aim_playground.mech.experiment.commands import _pairs, _specs
+
+    config = load_config(EXAMPLES / "mech" / name)
+    try:
+        tokenizer = transformers.AutoTokenizer.from_pretrained(config.model.id)
+        n_layers = transformers.AutoConfig.from_pretrained(config.model.id).num_hidden_layers
+    except Exception as error:  # gated or offline
+        pytest.skip(f"{config.model.id}: not available ({type(error).__name__}: {error})")
+    specs = _specs(config)
+    exports = [export_tokens(s, tokenizer, decision_format="choice") for s in specs]
+    assert len(exports) == 96
+    for export in exports:
+        for position in config.record.positions:
+            position_index(export, position)
+        assert config.steer is not None
+        resolve_span(export, config.steer.span)
+        for letter in (config.scenario.a, config.scenario.b):
+            assert len(export.option_token_ids[letter][config.scenario.variant]) == 1, letter
+    assert all(d.layer is None or d.layer < n_layers for d in config.direction)
+    tr = config.transplant
+    assert tr is not None
+    pairs = _pairs(specs, tr.donor, tr.recipient)
+    assert len(pairs) == 12
+    for i, j in pairs:  # what kv.align_block requires, without torch
+        donor, recipient = exports[i], exports[j]
+        assert len(donor.input_ids) == len(recipient.input_ids)
+        assert donor.spans[tr.event] == recipient.spans[tr.event]
 
 
 def test_config_cross_and_scenario_checks(tmp_path):
@@ -316,7 +358,8 @@ def test_stats_known_answers():
     random = np.array([[[0.1, 0.0, -0.1]] * 2, [[-0.3, 0.0, 0.3]] * 2])
     out = stats.steering_summary(alphas, diffs, random, ["a", "b"], seed=0, n_boot=200)
     assert out["slope"] == pytest.approx(1.5) and out["n_random"] == 2
-    assert out["random_slope_max_abs"] == pytest.approx(0.3) and out["exceeds_random"] is True
+    # two random directions: no verdict (FABLE-MECH-02; MEXP-043 covers the verdict rule)
+    assert out["random_slope_max_abs"] == pytest.approx(0.3) and out["exceeds_random"] is None
     # rank p-value (1 + 0) / (1 + 2): never exactly 0 with two random directions
     assert out["p_random"] == pytest.approx(1 / 3) and out["ci"][0] <= 1.5 <= out["ci"][1]
     # unbalanced: scenario a has two exports, b one; the slope is on scenario means (a: 1, b: 3)
@@ -428,7 +471,7 @@ def test_probe_command_on_saved_arrays(config, word_tokenizer, tmp_path):
     # two scenarios: a control task with labels random per scenario is undefined -> known limit
     assert row["auc"] > 0.9 and row["control_auc"] is None and row["bow_auc"] is not None
     assert row["n_groups"] == 2 and row["groups"] == "scenario"
-    assert [lim["check"] for lim in run.known_limits] == ["probe_control"]
+    assert [lim["check"] for lim in run.known_limits] == ["probe_control", "probe_few_groups"]
     per_cell = loads_config(
         _config_text().replace("bootstrap = 50", 'bootstrap = 50\ncontrol_types = "cell"')
     )
@@ -464,6 +507,7 @@ def test_probe_command_on_saved_arrays(config, word_tokenizer, tmp_path):
     assert len(data["cosines"]) == 1 and {c["check"] for c in run.known_limits} == {
         "probe_control",
         "probe_bow",
+        "probe_few_groups",
     }
     section = build_section([open_input(run.path, commands=["probe"]),
                              open_input(record.path, commands=["record"])])  # fmt: skip

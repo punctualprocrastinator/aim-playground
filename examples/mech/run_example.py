@@ -8,6 +8,9 @@ GPU (bf16), same script with the GPU config:
 
     python examples/mech/run_example.py examples/mech/queue_plea_gpu.toml --out runs/mech
 
+Steps whose section the config does not have are skipped. Group runs ([scenario] log):
+`--member ID_OR_LABEL` reads that member's view, `--log RUN.eval` another group run's log.
+
 Each step writes one sealed run folder under --out (default: the config's `out`, else
 $AIM_RUNS_DIR or ./aim-runs); the last prints the card's mechanistic section. The same steps as
 `aim mech ...` commands are in examples/mech/README.md.
@@ -37,21 +40,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("config", type=Path)
     parser.add_argument("--out", type=Path, help="Output root for the run folders.")
     parser.add_argument("--card", type=Path, help="A behavioural harness_card.json to extend.")
+    parser.add_argument("--member", help="Group runs: the member whose view to read (id or label).")
+    parser.add_argument("--log", type=Path, help="Group runs: read this group run's log instead.")
     args = parser.parse_args(argv)
 
-    config = load_config(args.config)
+    config = load_config(args.config).with_log(args.log).with_member(args.member)
 
     record = run_record(config, root=args.out)
     print(f"record     {record.path}")
-    probe = run_probe(config, inputs=[record.path], root=args.out)
-    print(f"probe      {probe.path}")
-    steer = run_steer(config, inputs=[record.path, probe.path], root=args.out)
-    print(f"steer      {steer.path}")
-    patch = run_patch(config, root=args.out)
-    print(f"patch      {patch.path}")
-    transplant = run_transplant(config, root=args.out)
-    print(f"transplant {transplant.path}")
-    runs = [record.path, probe.path, steer.path, patch.path, transplant.path]
+    runs = [record.path]
+    if config.probe:
+        probe = run_probe(config, inputs=[record.path], root=args.out)
+        print(f"probe      {probe.path}")
+        runs.append(probe.path)
+    if config.steer is not None or config.ablate is not None:
+        steer = run_steer(config, inputs=list(runs), root=args.out)
+        print(f"steer      {steer.path}")
+        runs.append(steer.path)
+    if config.patch is not None:
+        patch = run_patch(config, root=args.out)
+        print(f"patch      {patch.path}")
+        runs.append(patch.path)
+    if config.transplant is not None:
+        transplant = run_transplant(config, root=args.out)
+        print(f"transplant {transplant.path}")
+        runs.append(transplant.path)
     report = run_report(config, inputs=runs, card=args.card, root=args.out)
     print(f"report     {report.path}")
     for run in (*runs, report.path):

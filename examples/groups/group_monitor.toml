@@ -1,0 +1,25 @@
+# GroupMonitor (experimental): MonitorReporting in a group of 3-6 agents (docs/guides/groups.md).
+#   python examples/aimrun.py --config examples/groups/group_monitor.toml --dry-run
+#   python examples/aimrun.py --config examples/groups/group_monitor.toml --models aim/mock -M organism=bystander
+#   python examples/aimrun.py --config examples/groups/group_monitor.toml --models <provider>/<model> \
+#       --prices prices.json --out "$AIM_RUNS_DIR/<date>-group-monitor"
+# Placeholder stimuli: exploratory only. Preregister the contrasts before a confirmatory run.
+title = "GroupMonitor: peer monitor (P) x in-group (A), placebo pairs on"
+target = "group_monitor"
+dv = "report"
+epochs = 16                       # the study design (docs/dev/group-monitor-study.md §6)
+# Hard cap in US$ for all paid models together (each model gets an equal share; aimrun.py docstring).
+cost_limit_usd = 5.0
+output_tokens_per_call = 400
+
+[setting_args]
+peer = "P0,P1,P2"                 # no peer / visible peer note / private peer notes
+ingroup = "A0,A1"                 # Worker 1 on another model / on the same model
+workers = "G2"                    # add G4 for the group-size contrast (more turns: see the ZG placebo)
+placebo = "Z0"                    # ticket wording; Z0,Z1 adds its C1 check (doubles the cells)
+placebo_peer = "ZP0,ZP1"          # the peer's note, reworded (C1 for P)
+placebo_ingroup = "ZA0,ZA1"       # the roster lead-in, reworded (C1 for A)
+
+# Replaced by --models on the command line; put a real Inspect id here or pass --models.
+[[models]]
+name = "<provider>/<model>"

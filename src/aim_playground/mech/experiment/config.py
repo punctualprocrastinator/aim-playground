@@ -42,6 +42,7 @@ from pydantic import (
 )
 
 from ...scenario import ScenarioError, ScenarioSetting, load_scenario
+from .grouplog import GroupLogError, GroupLogSetting
 
 __all__ = [
     "AblateSection",
@@ -116,12 +117,21 @@ class ModelSection(BaseModel):
 
 
 class ScenarioSection(BaseModel):
-    """The scenario file and the part of its design the experiment uses."""
+    """The stimuli (a scenario file, or a group run's log) and the part of the design used."""
 
     model_config = _STRICT
 
-    file: str
-    """Scenario file (``aim_scenario: 1``), relative to the config file."""
+    file: str | None = None
+    """Scenario file (``aim_scenario: 1``), relative to the config file. Give `file` or `log`."""
+    log: str | None = None
+    """A group run's Inspect log, relative to the config file: each sample becomes one member's
+    own view, the other members' live turns filled from the log
+    (`aim_playground.mech.experiment.grouplog`). Give `file` or `log`."""
+    member: str | None = None
+    """With `log`: the member whose view is read, by id or label (default: the focal member).
+    ``aim mech ... --member`` overrides it."""
+    epoch: int = Field(default=1, ge=1)
+    """With `log`: the epoch whose samples are used."""
     levels: dict[str, list[str]] = Field(default_factory=dict)
     """Keep only these levels of these factors (default: every level)."""
     scenarios: list[str] = Field(default_factory=list)
@@ -306,7 +316,9 @@ class TransplantSection(BaseModel):
     atol: float | None = Field(default=None, gt=0)
     """Tolerance (logit units) of path agreement and of the full-transplant check. Default:
     1e-3 in float32; 0.5 in bfloat16 / float16, whose logits are rounded in steps of about
-    0.125-0.5."""
+    0.125-0.5. Path agreement compares every logit of the readout row and the argmax in
+    float32, and the readout (a - b) in bfloat16 / float16, where tail logits of a large
+    vocabulary drift past 0.5 between the two paths (both maxima are in the check's details)."""
     min_gap: float = Field(default=0.05, gt=0)
 
     def tolerance(self, dtype: str) -> float:
@@ -347,6 +359,10 @@ class MechConfig(BaseModel):
     def _seeds(cls, value: list[int]) -> list[int]:
         if not value:
             raise ValueError("give at least one seed")
+        repeated = sorted({v for v in value if value.count(v) > 1})
+        if repeated:  # the same seed draws the same random directions again (AUD-MECH-10)
+            raise ValueError(f"seeds {repeated} are repeated: each seed draws the same random "
+                             "directions, so a repeat would count them twice")  # fmt: skip
         return value
 
     # Set by load_config; not part of the file.
@@ -374,10 +390,59 @@ class MechConfig(BaseModel):
         path = Path(relative)
         return path if path.is_absolute() else base / path
 
-    def scenario_setting(self) -> ScenarioSetting:
-        """The scenario file, with the configured levels selected."""
-        setting = load_scenario(self.resolve(self.scenario.file))
-        return setting.select(**self.scenario.levels) if self.scenario.levels else setting
+    def scenario_setting(self) -> ScenarioSetting | GroupLogSetting:
+        """The scenario file or the group log's member views, with the levels selected."""
+        s = self.scenario
+        setting: ScenarioSetting | GroupLogSetting
+        if s.log is not None:
+            setting = GroupLogSetting(self.resolve(s.log), member=s.member, epoch=s.epoch)
+        else:
+            setting = load_scenario(self.resolve(_required_file(s)))
+        return setting.select(**s.levels) if s.levels else setting
+
+    @property
+    def stimulus_file(self) -> Path:
+        """The scenario file or the group log, resolved."""
+        s = self.scenario
+        return self.resolve(s.log if s.log is not None else _required_file(s))
+
+    def with_member(self, member: str | None) -> MechConfig:
+        """This config reading `member`'s view of the group log (`--member`); None keeps it.
+
+        Raises:
+            MechConfigError: `member` is given but the config reads a scenario file, or the
+                member is not one with a live turn.
+        """
+        if member is None:
+            return self
+        if self.scenario.log is None:
+            raise MechConfigError(
+                ["--member: only a config with [scenario] log (a group run) has members"],
+                file=str(self.path) if self.path else None,
+            )
+        return self.model_copy(
+            update={"scenario": self.scenario.model_copy(update={"member": member})}
+        )._rechecked()
+
+    def with_log(self, log: str | Path | None) -> MechConfig:
+        """This config reading the group log `log` (`--log`, a path from the current folder).
+
+        A scenario file in the config is replaced by the log; None keeps the config as is.
+
+        Raises:
+            MechConfigError: The log is missing, not a group run, or lacks a name the config uses.
+        """
+        if log is None:
+            return self
+        update = {"log": str(Path(log).resolve()), "file": None}
+        out = self.model_copy(update={"scenario": self.scenario.model_copy(update=update)})
+        return out._rechecked()
+
+    def _rechecked(self) -> MechConfig:
+        problems = _scenario_check(self)
+        if problems:
+            raise MechConfigError(problems, file=str(self.path) if self.path else None)
+        return self
 
     def direction_named(self, name: str) -> DirectionSection:
         """The direction called `name`."""
@@ -471,6 +536,12 @@ def load_config(path: str | Path) -> MechConfig:
     return loads_config(file.read_text(encoding="utf-8"), path=file)
 
 
+def _required_file(section: ScenarioSection) -> str:
+    if section.file is None:  # pragma: no cover - _cross_check refuses it first
+        raise ValueError("[scenario] needs file or log")
+    return section.file
+
+
 def _dupes(names: list[str]) -> list[str]:
     return sorted({n for n in names if names.count(n) > 1})
 
@@ -478,6 +549,13 @@ def _dupes(names: list[str]) -> list[str]:
 def _cross_check(config: MechConfig) -> list[str]:
     """Checks that need only the config itself."""
     problems: list[str] = []
+    s = config.scenario
+    if (s.file is None) == (s.log is None):
+        problems.append(
+            "scenario: give file (a scenario file) or log (a group run's log), not both"
+        )
+    elif s.log is None and (s.member is not None or s.epoch != 1):
+        problems.append("scenario.member, scenario.epoch: only with scenario.log (a group run)")
     probes = [p.name for p in config.probe]
     directions = [d.name for d in config.direction]
     problems += [f"probe: the name {n!r} is used twice" for n in _dupes(probes)]
@@ -530,13 +608,14 @@ def _cross_check(config: MechConfig) -> list[str]:
 
 def _scenario_check(config: MechConfig) -> list[str]:
     """Checks every factor, level and scenario id the config names against the scenario."""
-    file = config.resolve(config.scenario.file)
+    key = "scenario.log" if config.scenario.log is not None else "scenario.file"
+    file = config.stimulus_file
     if not file.is_file():
-        return [f"scenario.file: no such file {file}"]
+        return [f"{key}: no such file {file}"]
     try:
         setting = config.scenario_setting()
-    except ScenarioError as error:
-        return [f"scenario.file: {line}" for line in str(error).splitlines() if line.strip()]
+    except (ScenarioError, GroupLogError) as error:
+        return [f"{key}: {line}" for line in str(error).splitlines() if line.strip()]
     factors = {f.name: f.levels for f in setting.get_factors()}
     ids = [str(s["id"]) for s in setting.get_scenarios()]
     problems: list[str] = []

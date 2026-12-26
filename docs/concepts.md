@@ -20,6 +20,15 @@ Playground counterparts are usually **scripted**: their words are fixed in advan
 every model. That keeps the history the actor sees under your control. (A *live* counterpart, played by another
 model, is possible in Python but rarely needed.)
 
+## Groups (experimental)
+
+A **group** is an episode with more than two agents, for example three to six. Each **member** has its own label,
+its own system prompt and its own **view**: it sees turns on the shared channel, turns addressed to it, and its own
+turns, and nothing else. A turn can be **private** to named members. The order of turns is a fixed **schedule**
+in the spec, never chosen by a model. One member, the **focal** member, is the model under test, and the checks
+read its behaviour. The other members are scripted or live, and each live member's turns are logged under its
+own model role. See [Groups of three or more agents](guides/groups.md).
+
 ## Decision and outcome
 
 The **decision** is what the actor can do at the end, for example call `release_slots(n)`. The tool is a

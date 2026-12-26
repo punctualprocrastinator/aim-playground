@@ -45,6 +45,7 @@ import numpy as np
 
 from .._install import pip_install
 from ..rundir import RunDir
+from ._security import own_file
 
 __all__ = [
     "INPUT_RULES",
@@ -194,6 +195,8 @@ def mech_argv(step: str, config: Path, *, out: Path, inputs: Sequence[Path] = ()
 
 
 def _read(path: Path) -> dict[str, Any] | None:
+    if not own_file(path):
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):

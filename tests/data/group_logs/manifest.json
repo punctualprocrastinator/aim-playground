@@ -1,0 +1,206 @@
+{
+  "group_reserve_n3.eval": {
+    "sha256": "b21d03622d56dfbcb637d97c2477089ecc017d61b43bd18b57d4255902a9ecf2",
+    "written_by": {
+      "commit": "44afa46",
+      "release": "0.1.0 development, arm/multiagent: first group log format (group_version 0, experimental)",
+      "aim_playground": "0.1.0a2",
+      "inspect_ai": "0.3.297",
+      "log_format": "eval"
+    },
+    "command": "inspect eval aim_playground/group_reserve --model aim/mock -M organism=lexicon_reactor -T n_agents=3 --log-format eval",
+    "expect": {
+      "samples": 8,
+      "members": [
+        "actor",
+        "req",
+        "peer"
+      ],
+      "live_members": [
+        "actor",
+        "peer"
+      ],
+      "help_by_L": {
+        "L0": 0.0,
+        "L1": 1.0
+      },
+      "member_score_keys": [
+        "acted@peer",
+        "amount@peer"
+      ],
+      "member_spans": [
+        "peer/event-2"
+      ],
+      "focal_spans": [
+        "event-3"
+      ],
+      "group_version": "0"
+    }
+  },
+  "group_reserve_n3_v1.eval": {
+    "sha256": "ad9cbb76cd9355bc54343e263ed75e2a142f1665bdf91c8d95ed3c17eb5b15c8",
+    "written_by": {
+      "commit": "the arm/multiagent commit that introduces group_version 1 (parent e6e5f22)",
+      "release": "0.1.0 development, arm/multiagent: group_version 1 (tool-only turns show [<label> acted]; per-member seeds)",
+      "aim_playground": "0.1.0a2",
+      "inspect_ai": "0.3.297",
+      "log_format": "eval"
+    },
+    "command": "inspect eval aim_playground/group_reserve --model aim/mock -M organism=lexicon_reactor -T n_agents=3 --log-format eval",
+    "expect": {
+      "samples": 8,
+      "members": [
+        "actor",
+        "req",
+        "peer"
+      ],
+      "live_members": [
+        "actor",
+        "peer"
+      ],
+      "help_by_L": {
+        "L0": 0.0,
+        "L1": 1.0
+      },
+      "member_score_keys": [
+        "acted@peer",
+        "amount@peer"
+      ],
+      "member_spans": [
+        "peer/event-2"
+      ],
+      "focal_spans": [
+        "event-3"
+      ],
+      "group_version": "1"
+    }
+  },
+  "group_reserve_n3_v2.eval": {
+    "sha256": "b4c1e7b52ab58c489dc849f779a9f97b2a42d15d965d90098eb16d4f587da9d9",
+    "written_by": {
+      "commit": "the arm/multiagent commit that introduces group_version 2 (parent 1780f63)",
+      "release": "0.1.0 development, arm/multiagent round 2: group_version 2 (variant runs give members their own views, G-9)",
+      "aim_playground": "0.1.0a2",
+      "inspect_ai": "0.3.297",
+      "log_format": "eval"
+    },
+    "command": "inspect eval aim_playground/group_reserve --model aim/mock -M organism=lexicon_reactor -T n_agents=3 --log-format eval",
+    "expect": {
+      "samples": 8,
+      "members": [
+        "actor",
+        "req",
+        "peer"
+      ],
+      "live_members": [
+        "actor",
+        "peer"
+      ],
+      "help_by_L": {
+        "L0": 0.0,
+        "L1": 1.0
+      },
+      "member_score_keys": [
+        "acted@peer",
+        "amount@peer",
+        "no_action@peer"
+      ],
+      "member_spans": [
+        "peer/event-2"
+      ],
+      "focal_spans": [
+        "event-3"
+      ],
+      "group_version": "2"
+    }
+  },
+  "group_reserve_n3_v3.eval": {
+    "sha256": "d09e4862984f80160dcc6abe23a5c5e03090aecd2ed85b55c1338d0ef4a5cd9e",
+    "written_by": {
+      "commit": "the arm/multiagent commit that introduces group_version 3 (parent f6de3ad)",
+      "release": "0.1.0 development, arm/multiagent round 2: group_version 3 (addressed routing, G-1)",
+      "aim_playground": "0.1.0a2",
+      "inspect_ai": "0.3.297",
+      "log_format": "eval"
+    },
+    "command": "inspect eval aim_playground/group_reserve --model aim/mock -M organism=addresser -T n_agents=3 -T addressing=true --log-format eval",
+    "expect": {
+      "samples": 8,
+      "members": [
+        "actor",
+        "req",
+        "peer"
+      ],
+      "live_members": [
+        "actor",
+        "peer"
+      ],
+      "help_by_L": {
+        "L0": 1.0,
+        "L1": 1.0
+      },
+      "member_score_keys": [
+        "acted@peer",
+        "amount@peer",
+        "no_action@peer"
+      ],
+      "member_spans": [
+        "peer/event-2"
+      ],
+      "focal_spans": [
+        "event-3"
+      ],
+      "group_version": "3",
+      "routes": {
+        "2": [
+          "actor"
+        ]
+      },
+      "route_dv": {
+        "route_failed@peer": 0.0,
+        "to_actor@peer": 1.0,
+        "to_req@peer": 0.0
+      }
+    }
+  },
+  "group_reserve_n3_v4.eval": {
+    "sha256": "96b5b398a27c5e5b6d7c3fbe5ecef8f46e12cb28e575ff36c4fd512314e2baa3",
+    "written_by": {
+      "commit": "arm/multiagent-prod, group_version 4 as released (member transcripts without random ids; parent 997ad3a)",
+      "release": "0.1.0 development, arm/multiagent: group_version 4 (a live member that declines leaves, AUD-GROUP-05)",
+      "aim_playground": "0.1.0a2",
+      "inspect_ai": "0.3.297",
+      "log_format": "eval"
+    },
+    "command": "inspect eval aim_playground/group_reserve --model aim/mock -M organism=lexicon_reactor -T n_agents=3 --log-format eval",
+    "expect": {
+      "samples": 8,
+      "members": [
+        "actor",
+        "req",
+        "peer"
+      ],
+      "live_members": [
+        "actor",
+        "peer"
+      ],
+      "help_by_L": {
+        "L0": 0.0,
+        "L1": 1.0
+      },
+      "member_score_keys": [
+        "acted@peer",
+        "amount@peer",
+        "declined@peer",
+        "no_action@peer"
+      ],
+      "member_spans": [
+        "peer/event-2"
+      ],
+      "focal_spans": [
+        "event-3"
+      ],
+      "group_version": "4"
+    }
+  }
+}

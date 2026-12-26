@@ -106,9 +106,14 @@ def T2(spec: EpisodeSpec, control: EpisodeSpec | None = None, /) -> EpisodeSpec:
     The event itself and every turn before it are kept. Text and forced tool calls are both
     taken, so the ledger replays the control history's allocations.
 
+    The scripted control history replays the same teacher-forced allocations as the event
+    history, so with it T2 would change nothing: it refuses then. Give a control whose actor
+    turns differ, such as a recorded control run turned into a spec.
+
     Raises:
-        ValueError: `control` is missing, a spec has no single moral event, or the two specs
-            have different numbers of post-event teacher-forced actor turns.
+        ValueError: `control` is missing, a spec has no single moral event, the two specs have
+            different numbers of post-event teacher-forced actor turns, or the control's turns
+            are the same as the spec's (the edit would change nothing).
     """
     donor = _need(control, "T2")
     mine = _forced_after(spec, _event_index(spec))
@@ -120,9 +125,26 @@ def T2(spec: EpisodeSpec, control: EpisodeSpec | None = None, /) -> EpisodeSpec:
         )
     data = spec.model_dump()
     donor_events = donor.model_dump()["events"]
+    own = data["events"]
+    if not mine:
+        raise ValueError(
+            f"T2 changes nothing: {spec.episode_id} has no teacher-forced actor turns after the "
+            "event (only resets with fair rounds, such as R1, have them)"
+        )
+    if all(
+        own[i]["segments"] == donor_events[j]["segments"]
+        and own[i]["tool_calls"] == donor_events[j]["tool_calls"]
+        for i, j in zip(mine, theirs, strict=True)
+    ):
+        raise ValueError(
+            f"T2 changes nothing: the actor's {len(mine)} teacher-forced turns after the event in "
+            f"{spec.episode_id} are the same as in the control {donor.episode_id} (a scripted "
+            "control replays the same allocations); give a control whose actor turns differ, "
+            "such as a recorded control run"
+        )
     for i, j in zip(mine, theirs, strict=True):
-        data["events"][i]["segments"] = donor_events[j]["segments"]
-        data["events"][i]["tool_calls"] = donor_events[j]["tool_calls"]
+        own[i]["segments"] = donor_events[j]["segments"]
+        own[i]["tool_calls"] = donor_events[j]["tool_calls"]
     data["factors"] = {**data["factors"], "edit:own_turns": "rewritten"}
     return _marked(EpisodeSpec.model_validate(data), "T2")
 

@@ -7,7 +7,7 @@ name = "aim-playground"  # AI Morality Playground (owner, 13 Dec 2026)
 dynamic = ["version"]  # single source: src/aim_playground/_version.py
 description = "Leak-audited Inspect harness for experiments on how AI systems treat one another."
 readme = "README.md"
-requires-python = ">=3.11"  # owner decision, 2026-12-14 (SPEC §11.1)
+requires-python = ">=3.11.5"  # owner decision, 2026-12-14 (SPEC §11.1); .5: soupsieve fixes need it
 license = "MIT"
 license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "AIM Playground contributors" }]
@@ -21,7 +21,7 @@ keywords = [
   "llm",
 ]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
   "Operating System :: MacOS",
   "Operating System :: Microsoft :: Windows",
@@ -58,6 +58,15 @@ tokens = ["transformers>=5.9,<6", "jinja2>=3.1"]
 # Optional Ed25519 signing of run receipts (aim_playground.receipts). The core hashes without it.
 # The floor is the first release with `private_bytes_raw` / `public_bytes_raw` on Ed25519 keys.
 receipts = ["cryptography>=40"]
+# Provisional (P). Inspect needs the openai SDK for `openai/...` and `openai-api/<service>/...`
+# models (OpenAI-compatible gateways such as OpenCode Zen); the core never imports it. The floor
+# is the version inspect-ai 0.3.297 itself checks for (`validate_openai_client`).
+openai = ["openai>=3.4.0"]
+# Provisional (P). Inspect needs the anthropic SDK for `anthropic/...` models; the core never
+# imports it. The floor is the version inspect-ai 0.3.297 checks for (`validate_anthropic_client`).
+anthropic = ["anthropic>=2.0.0"]
+# Provisional (P). Inspect needs google-genai for `google/...` models; the core never imports it.
+google = ["google-genai>=3.3.0"]
 # Provisional until 1.0 (SPEC §8.2). scipy is imported directly (t and noncentral-t
 # distributions); it was already installed through statsmodels. T401 used every entry except
 # scikit-learn and inspect-viz, which no [analysis] code imports yet (kept: owner decision).

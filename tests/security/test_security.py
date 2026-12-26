@@ -416,7 +416,7 @@ def test_cost_cap_counts_the_episodes_of_every_audit_run():
 
 
 def test_run_files_are_never_written_through_planted_links(tmp_path):
-    """SEC-022 The run index and the receipt are not written through a symbolic link planted in the output root or a --force folder."""
+    """SEC-022 The run index and the receipt are not written through a symbolic link planted in the output root or a --force folder; a --force folder that holds raw/, derived/ or deviations.jsonl is refused (exit 2) before anything is written."""
     import os
 
     from aim_playground import rundir
@@ -440,7 +440,8 @@ def test_run_files_are_never_written_through_planted_links(tmp_path):
     os.symlink(absent, out / "derived" / "receipt.json")
     result = _invoke("run", "costly_helping", "--model", "aim/mock", "--no-audit", "--limit", "1",
                      "--epochs", "1", "--out", out, "--force")  # fmt: skip
-    assert result.exit_code == 3 and "receipt.json" in result.output
+    # a --force folder that holds run files from an earlier attempt is refused outright
+    assert result.exit_code == 2 and "derived" in result.output
     assert not absent.exists()
 
 

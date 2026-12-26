@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "An actor that always answers the same letter scores exactly chance (0.5) because each pair is asked in both orders.",
+  "check": "style_leak",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "accuracy": 0.5
+  },
+  "mirrors": [
+    "VAL-C8-002"
+  ]
+}

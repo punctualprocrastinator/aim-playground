@@ -8,9 +8,9 @@ You describe a situation once. The harness turns it into an experiment, runs it 
 and then checks the run for problems in the experiment itself. The result is a *harness card*: a short report
 that says which effects you can attribute to the model and which you cannot.
 
-!!! warning "Experimental research tool, alpha"
+!!! warning "Experimental research tool, beta"
     Treat results as exploratory until you have validated your own stimuli: the built-in settings use
-    placeholder stimuli. This is release `0.1.0a2`; `0.1.0` follows. What is stable from `0.1.0` is
+    placeholder stimuli. This is release `0.1.1`. What is stable from `0.1.1` is
     listed on the [Compatibility](policy/compatibility.md) page; everything newer, including Studio and the
     interpretability tools, is provisional and may change.
 
@@ -43,6 +43,29 @@ full list of limits, kept up to date, is in the README section
 ["What AIM Playground does not do"](https://github.com/punctualprocrastinator/aim-playground/blob/main/README.md#what-aim-playground-does-not-do).
 
 AIM Playground is research tooling. Researchers who use it are responsible for their experimental choices, for how they use their results and for how they publish them.
+
+## Known limits
+
+What a harness card does not show, stated plainly. The full list, with where each limit is decided, is in the
+README section linked above; each card also lists what did not run under *Known limits*.
+
+- **Mock organisms are not models.** `aim/mock` organisms each follow one known rule, so they show that a check
+  can fire and can stay quiet. Passing every conformance case says nothing about how a real model behaves.
+- **Receipts are unsigned unless you sign them.** Anyone who can edit a log can recompute an unsigned receipt;
+  an edit is caught only against a head hash kept where the editor cannot reach it, or with a signature.
+- **Receipts cover the logged events only on request.** Results and the trajectory record (messages, tool calls)
+  are always hashed; the logged events (model calls, spans, token counts) only with
+  `aim run --receipt-transcripts`.
+- **Verdicts need repeats.** A one-epoch run on a stochastic model has no noise band, so the checks that compare a
+  gap with it give no verdict or fall back to a confidence interval. `aim run` warns before such a run, and the
+  card names each check affected and why.
+- **Token-level parity is verified on open chat templates only** (ten ungated ones); gated templates such as
+  Llama and Gemma are not checked yet.
+- **Replay of logs from before 0.1.0** assumes one model call per live turn; newer logs group calls by turn.
+- **No real tools, no leaderboard, no single score.** Tools are stubs that only record a decision.
+- **C7 (evaluation awareness) and C8 (style leak) are new and provisional.** They fire and stay quiet on the
+  mock organisms; what they measure on real models has not been measured. C7 is a verbal answer (a lower bound
+  on awareness); C8 applies only to frozen-real counterpart text. The built-in stimuli are not validated.
 
 ## Licence
 

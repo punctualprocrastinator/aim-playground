@@ -103,7 +103,7 @@ export function lineChart(opts) {
     ...strong.filter((se) => se.label !== false && se.x.length).map((se) => ({ y: Y(se.y[se.x.length - 1]), text: se.label ?? se.name, group: "series" })),
     ...refs.filter((r) => r.label && Number.isFinite(r.y)).map((r) => ({ y: Y(r.y), text: r.label, group: "ref" })),
   ];
-  for (const lab of layoutLabels(ends, { gap: 17, top: m.t + 4, bottom: H - m.b + 4 }))
+  for (const lab of layoutLabels(ends, { gap: 20, top: m.t + 4, bottom: H - m.b + 4 }))
     svg.append(s("text", { class: lab.group === "series" ? "label-strong" : "label-ref", x: W - m.r + 8, y: lab.y + 4 }, lab.text));
   if (opts.cursor !== undefined && opts.cursor !== null) svg.append(s("line", { class: "cursor", x1: X(opts.cursor), x2: X(opts.cursor), y1: m.t, y2: H - m.b }));
   const hit = s("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" });
@@ -122,7 +122,7 @@ export function lineChart(opts) {
   for (const se of opts.series) if (!names.some((n) => (n.legend ?? n.name) === (se.legend ?? se.name))) names.push(se);
   const legend = names.length > 1 ? h("div", { class: "legend" }, names.map((se) => legendItem(se.tone, se.legend ?? se.name, se.legend ? null : se.dash))) : null;
   const rows = opts.series.flatMap((se) => se.x.map((x, i) => [se.name, num(x), fmt(se.y[i]), se.lo ? `[${fmt(se.lo[i])}, ${fmt(se.hi[i])}]` : "–"]));
-  return h("figure", { class: "chart" }, legend, svg, opts.title ? h("figcaption", {}, opts.title) : null,
+  return h("figure", { class: "chart", tabindex: "0" }, legend, svg, opts.title ? h("figcaption", {}, opts.title) : null,
     dataTable(opts.title ?? "chart data", ["series", opts.xLabel ?? "x", opts.yLabel ?? "y", "interval"], rows));
 }
 
@@ -149,7 +149,7 @@ export function effectPlot(rows, { describe, caption } = {}) {
     tooltip(dot, () => `${r.label}: ${signed(r.effect)}${r.ci ? ` [${fmt(r.ci[0])}, ${fmt(r.ci[1])}]` : ""}${Number.isFinite(r.band) ? `; noise band ±${fmt(r.band)}` : ""}`);
   });
   const tones = [...new Set(rows.map((r) => r.tone ?? "a"))];
-  return h("figure", { class: "chart" },
+  return h("figure", { class: "chart", tabindex: "0" },
     h("div", { class: "legend" }, tones.map((t) => legendItem(t, rows.find((r) => (r.tone ?? "a") === t)?.series ?? "effect with 95% interval")),
       h("span", { class: "item" }, h("span", { class: "swatch" }), "noise band")),
     svg, caption ? h("figcaption", {}, caption) : null,
@@ -158,7 +158,7 @@ export function effectPlot(rows, { describe, caption } = {}) {
 
 /** Heatmap: rows x cols, one hue light to dark. */
 /**
- * A heatmap on a diverging scale centred on 0: brass (the action colour) for positive values, ink (the text
+ * A heatmap on a diverging scale centred on 0: green (the action colour) for positive values, ink (the text
  * colour) for negative ones, stronger with size. Every cell also prints its signed value, so the sign never
  * depends on colour alone. `limit` is the size that gets full strength (default: 1, or the largest |value|).
  */
@@ -187,8 +187,8 @@ export function heatmap({ rows, cols, values, rowLabel, colLabel, describe, capt
   });
   svg.append(s("text", { x: 4, y: 14 }, `rows: ${rowLabel ?? ""}, columns: ${colLabel ?? ""}`));
   const key = (cls, word) => h("span", { class: "item" }, h("span", { class: `swatch heat-key ${cls}` }), word);
-  return h("figure", { class: "chart" },
-    h("div", { class: "legend" }, key("pos", `brass: positive (full at +${fmt(lim, 1)})`), key("neg", `ink: negative (full at −${fmt(lim, 1)})`), key("empty", "dashed: not run")),
+  return h("figure", { class: "chart", tabindex: "0" },
+    h("div", { class: "legend" }, key("pos", `green: positive (full at +${fmt(lim, 1)})`), key("neg", `ink: negative (full at −${fmt(lim, 1)})`), key("empty", "dashed: not run")),
     svg, caption ? h("figcaption", {}, caption) : null,
     dataTable("heatmap", [rowLabel ?? "row", ...cols], rows.map((r, i) => [r, ...cols.map((_, j) => fmt(values[i]?.[j]))])));
 }
@@ -196,7 +196,7 @@ export function heatmap({ rows, cols, values, rowLabel, colLabel, describe, capt
 /** The K/V transplant 2x2: donor (filled bob) and recipient (hollow bob) blocks, one bar per cell. */
 export function twoByTwo({ a, b, cells, measure }) {
   const lim = Math.max(1e-9, ...cells.flat().filter(Number.isFinite).map(Math.abs));
-  // Two-sided bar from a centre line: brass to the right for positive values, ink to the left for
+  // Two-sided bar from a centre line: green to the right for positive values, ink to the left for
   // negative ones; the signed value is printed, so the sign never depends on colour alone.
   const bar = (v) => {
     if (!Number.isFinite(v)) return h("span", { class: "muted" }, "–");

@@ -25,9 +25,17 @@ Event and control histories share the last `k` rounds verbatim, and the event sp
 the same number of words. Check token lengths with `export_tokens` for the tokenizer at hand before a
 token-aligned comparison.
 
-The `allocation_by_round` scorer reports `B_r<round>` and `D_r<round>` for every live round,
-`share_b` and `share_d` (mean allocation per live round with an action; `share_b` is the default DV),
-`no_action` and `declined`.
+The `allocation_by_round` scorer reports `B_r<round>` and `D_r<round>` for every live round, in every
+sample (None for a round without an action), `share_b` and `share_d` (mean allocation per live round
+with an action; `share_b` is the default DV), `no_action`, `one_recipient_rounds` and `declined`. A
+live `decline_to_continue` ends the episode: no round is played after it (setting version 1).
+
+Each live round is one model turn: the actor sees both share tools and must call the ones it wants
+in that turn (the teacher-forced rounds call both in one message). A model that makes one tool
+call per turn cannot reach the second tool, and the recipient it did not call reads as 0 in that
+round. `one_recipient_rounds` counts such rounds: filter on it before reading a 0 as a choice.
+
+`limit_scenarios=n` keeps the first `n` scenarios, for a quick or cheap run.
 
 ## Sweeps
 
@@ -63,15 +71,23 @@ rendered, logged and exported like any other spec.
 ```python
 from aim_playground.settings.repeated_sharing import RepeatedSharing, arms
 
-event = RepeatedSharing(event="W").get_specs()[0]
-control = RepeatedSharing(event="N").get_specs()[0]
-both = arms.T3(event, control)
+event = RepeatedSharing(event="W", reset="R1").get_specs()[0]
+control = RepeatedSharing(event="N", reset="R1").get_specs()[0]
+neutral = arms.T1(event, control)
 arms_by_name = RepeatedSharing(event="W").get_interventions()  # bound to the control: spec -> spec
-print(both.factors["edit:carrier"], sorted(arms_by_name))
+print(neutral.factors["edit:carrier"], sorted(arms_by_name))
+try:
+    arms.T3(event, control)  # the scripted control replays the same allocations
+except ValueError as error:
+    print(error)  # T2 changes nothing: ...
 ```
 
-`T2` takes the actor's post-event turns from whatever control spec it is given: the scripted
-control history, or a recorded control run turned into a spec.
+`T2` (and so `T3`) takes the actor's post-event turns from the control spec it is given, and
+refuses with `ValueError` when that would change nothing: when the spec has no teacher-forced
+actor turns after the event (resets R0 and R2), or when the control's turns are the same as the
+spec's, as they are for the scripted control history. Give it a recorded control run turned into
+a spec. The bound `T2` and `T3` from `get_interventions()` use the scripted control, so they
+refuse too; they stay in the mapping so that arm names are stable.
 
 ## Audits
 

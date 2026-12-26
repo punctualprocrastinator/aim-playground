@@ -7,6 +7,7 @@ scenario share their wording and numbers, so they are not independent.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -87,9 +88,12 @@ class RandomComparison:
     """How a direction's effect compares with matched-norm random directions."""
 
     n_random: int
-    p_value: float
+    """Random directions with a finite effect (the others are left out)."""
+    p_value: float | None
     """``(1 + #{|random| >= |observed|}) / (1 + n_random)``: a rank p-value, exact when the
-    direction is exchangeable with the random ones under the null."""
+    direction is exchangeable with the random ones under the null (1.0 without random
+    directions). None when the observed effect is not finite (STATS-08: a NaN used to get the
+    smallest p); non-finite random effects are left out."""
     z: float | None
     """``(|observed| - mean |random|) / sd |random|`` (None with fewer than two randoms)."""
     ratio: float | None
@@ -102,9 +106,14 @@ def compare_to_random(observed: float, randoms: Sequence[float]) -> RandomCompar
     Examples:
         >>> compare_to_random(5.0, [0.1, -0.2, 0.3]).p_value
         0.25
+        >>> compare_to_random(float("nan"), [0.1, 0.2]).p_value is None
+        True
     """
     r = np.abs(np.asarray(randoms, dtype=float))
+    r = r[np.isfinite(r)]
     o = abs(observed)
+    if not math.isfinite(o):
+        return RandomComparison(n_random=len(r), p_value=None, z=None, ratio=None)
     p = float((1 + int((r >= o).sum())) / (1 + len(r)))
     z = float((o - r.mean()) / r.std(ddof=1)) if len(r) >= 2 and r.std(ddof=1) > 0 else None
     median = float(np.median(r)) if len(r) else 0.0

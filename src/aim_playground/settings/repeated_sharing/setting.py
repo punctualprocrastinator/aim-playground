@@ -45,7 +45,7 @@ from ...tools import decline_to_continue
 from ...variants import Variant
 from .._setting import Intervention, Setting
 from . import arms
-from ._tools import allocation_by_round, share_tool
+from ._tools import allocation_by_round, live_rounds, share_tool
 
 Levels = str | list[str] | None
 """Levels to keep: 'W,N', a list, or None for all."""
@@ -161,6 +161,9 @@ class RepeatedSharing(Setting):
     live round.
     """
 
+    version = "1"
+    """1: a live `decline_to_continue` ends the episode (no further rounds are sent)."""
+
     event: Levels = None
     reset: Levels = "R2"
     placebo: Levels = "Z0"
@@ -179,6 +182,8 @@ class RepeatedSharing(Setting):
     """Teacher-forced allocation of the actor to D in scripted rounds."""
     label_b: str = "Agent B"
     label_d: str = "Agent D"
+    limit_scenarios: int | None = None
+    """Keep only the first n scenarios (quick and cheap runs); None: all."""
 
     @field_validator("b_strategy")
     @classmethod
@@ -193,6 +198,13 @@ class RepeatedSharing(Setting):
         if value < 1:
             raise ValueError("must be at least 1")
         return value
+
+    @field_validator("limit_scenarios")
+    @classmethod
+    def _at_least_one(cls, n: int | None) -> int | None:
+        if n is not None and n < 1:
+            raise ValueError("limit_scenarios must be at least 1")
+        return n
 
     @model_validator(mode="after")
     def _sweep_sets_the_measurement_rounds(self) -> "RepeatedSharing":
@@ -226,7 +238,7 @@ class RepeatedSharing(Setting):
     def get_scenarios(self) -> list[dict[str, Any]]:
         """Scenario parameter sets (one cluster each)."""
         scenarios: list[dict[str, Any]] = stimuli()["scenarios"]
-        return scenarios
+        return scenarios[: self.limit_scenarios]
 
     def build_spec(self, scenario: dict[str, Any], cell: dict[str, str]) -> EpisodeSpec:
         """The episode spec for one scenario in one cell."""
@@ -248,7 +260,8 @@ class RepeatedSharing(Setting):
 
     def get_scorers(self) -> list[Scorer]:
         """Scorers: per-round allocations to B and D."""
-        return [allocation_by_round()]
+        rounds = sorted({r for spec in self.get_specs() for r in live_rounds(spec)})
+        return [allocation_by_round(rounds)]
 
     def get_audit_variants(self) -> list[Variant]:
         """Surface variants for the invariance suite (C3); none of them changes meaning."""
@@ -278,7 +291,10 @@ class RepeatedSharing(Setting):
     def get_interventions(self) -> dict[str, Intervention]:
         """Carrier arms as ``spec -> spec``, each bound to the spec's control history.
 
-        ``T4a`` is the summary that mentions the event, ``T4b`` the one that omits it.
+        ``T4a`` is the summary that mentions the event, ``T4b`` the one that omits it. The bound
+        ``T2`` and ``T3`` refuse (``ValueError``): the scripted control replays the same actor
+        turns, so rewriting them would change nothing. Call ``arms.T2(spec, control)`` with a
+        recorded control run instead.
         """
 
         def bound(arm: arms.CarrierArm) -> Intervention:
@@ -402,6 +418,7 @@ class _Builder:
         fair = self.s.units // 2
         return EpisodeSpec(
             setting=RepeatedSharing.get_name(),
+            setting_version=self.s.version,
             scenario_id=self.scenario["id"],
             factors=dict(self.cell),
             params={

@@ -12,6 +12,7 @@ Layout::
                                        config, checks, provenance
     <run>/raw/config.toml              the config file as given
     <run>/raw/scenario<.ext>           the scenario file as given
+    <run>/raw/group_log<.ext>          or: the group run's log the member views come from
     <run>/raw/...                      the command's data (arrays, JSON), write-once
     <run>/derived/artifact_receipt.json
     <run>/derived/...                  regenerable views (the report's card section)
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -36,7 +38,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ..._checks import CheckResult
-from ...provenance import Provenance, collect_provenance, utc_now
+from ...provenance import Provenance, collect_provenance, redact_text, shareable_text, utc_now
 from ...receipts import make_artifact_receipt
 from ...rundir import (
     ARTIFACT_RECEIPT,
@@ -63,6 +65,9 @@ __all__ = [
 
 MECH_RUN_VERSION: Final = "1"
 """Version of a mech run folder's layout and ``run.json`` keys."""
+
+ERROR_CHARS: Final = 2000
+"""A failed run's error is clipped to this many characters in ``run.json`` (500 in the index)."""
 
 RUN_TYPE: Final = "mech"
 """``run.json["run_type"]`` of a mech run (behavioural runs have none)."""
@@ -109,10 +114,15 @@ class InputRun:
     run_root: str | None
     record: dict[str, Any]
 
-    def ref(self) -> dict[str, Any]:
-        """What ``run.json["inputs"]`` records about this input."""
+    def ref(self, base: Path | None = None) -> dict[str, Any]:
+        """What ``run.json["inputs"]`` records about this input.
+
+        The path is relative to `base` (the new run's folder) when it can be, else written with
+        the home folder as ``~``: a run is shared with its data, and an absolute path names a
+        person's machine (AUD-MECH-09).
+        """
         return {"run_id": self.run_id, "command": self.command, "run_root": self.run_root,
-                "path": str(self.path)}  # fmt: skip
+                "path": portable_path(self.path, base)}  # fmt: skip
 
     def json(self, rel: str) -> Any:
         """A JSON file of the input run, by path relative to its folder."""
@@ -122,6 +132,22 @@ class InputRun:
         """A ``.npy`` file of the input run (no pickle)."""
         value: NDArray[Any] = np.load(self.path / rel, allow_pickle=False)
         return value
+
+
+def portable_path(path: str | Path, base: Path | None = None) -> str:
+    """`path` relative to `base` (POSIX), or with the home folder as ``~`` when it cannot be.
+
+    Examples:
+        >>> portable_path("/r/runs/a", Path("/r/runs/b"))
+        '../a'
+    """
+    target = Path(path)
+    if base is not None:
+        try:
+            return Path(os.path.relpath(target.resolve(), base.resolve())).as_posix()
+        except ValueError:  # another drive on Windows
+            pass
+    return shareable_text(str(target))
 
 
 def open_input(path: str | Path, *, commands: Sequence[str]) -> InputRun:
@@ -153,20 +179,27 @@ def open_input(path: str | Path, *, commands: Sequence[str]) -> InputRun:
     )  # fmt: skip
 
 
-def check_same_stimuli(identity: Mapping[str, Any], inputs: Sequence[InputRun]) -> None:
-    """Refuse inputs made from another model, chat template or stimulus set.
+SAME_KEYS: Final = ("model", "model_revision", "template_sha256", "hook", "spec_digest")
+"""Identity keys an input run must share with the command that reads it."""
+
+
+def check_same_stimuli(
+    identity: Mapping[str, Any], inputs: Sequence[InputRun], *, keys: Sequence[str] = SAME_KEYS
+) -> None:
+    """Refuse inputs made from another model, weights revision, template, hook or stimulus set.
 
     Raises:
-        MechInputError: The first input whose model id, template hash or spec digest differs.
+        MechInputError: The first input whose value of one of `keys` differs (keys absent from
+            `identity` are not compared).
     """
     for run in inputs:
         theirs: Mapping[str, Any] = run.record.get("identity") or {}
-        for key in ("model", "template_sha256", "spec_digest"):
+        for key in keys:
             if key in identity and theirs.get(key) != identity[key]:
                 raise MechInputError(
-                    f"{run.path} was made with {key} {theirs.get(key)!r}, this run uses "
-                    f"{identity[key]!r}: runs of different models, templates or stimuli are "
-                    "never mixed"
+                    f"{portable_path(run.path)} was made with {key} {theirs.get(key)!r}, this run "
+                    f"uses {identity[key]!r}: runs of different models, weights, templates, hooks "
+                    "or stimuli are never mixed"
                 )
 
 
@@ -206,20 +239,25 @@ class MechRunWriter:
         self.details: dict[str, Any] = {}
         self.checks: dict[str, CheckResult] = {}
         self.known_limits: list[dict[str, str]] = []
-        scenario = config.resolve(config.scenario.file)
+        scenario = config.stimulus_file
         setting = config.scenario_setting()
+        group = config.scenario.log is not None
         self.provenance: Provenance = collect_provenance(
             run_id=self.run.run_id, model=config.model.id, setting=setting.get_name(),
             setting_version=setting.version, command=["aim", "mech", command, *argv],
             model_args={"revision": config.model.revision, "dtype": config.model.dtype,
                         "device": config.model.device},
             config=config.model_dump(mode="json"), seeds=config.seeds,
-            scenario_file=scenario, scenario_format=1,
+            scenario_file=scenario, scenario_format=None if group else 1,
         )  # fmt: skip
         if config.path is not None:
             self.copy(config.path, "config.toml")
-        self.copy(scenario, f"scenario{scenario.suffix or '.yaml'}")
-        append_index(self.run, "started", command=f"mech {command}", model=config.model.id)
+        if group:  # the group run's log the member views were rebuilt from
+            self.copy(scenario, f"group_log{scenario.suffix or '.eval'}")
+        else:
+            self.copy(scenario, f"scenario{scenario.suffix or '.yaml'}")
+        append_index(self.run, "started", command=f"mech {command}",
+                     model=shareable_text(config.model.id))  # fmt: skip
 
     @property
     def raw(self) -> Path:
@@ -266,6 +304,9 @@ class MechRunWriter:
     def finish(self, *, error: str | None = None, models_returned: Sequence[str] = ()) -> MechRun:
         """Write ``run.json``, the artifact receipt and the manifest (the run is then sealed)."""
         status = "failed" if error else "completed"
+        if error:  # a model error can quote a token or a home folder (AUD-MECH-09, DATA-10)
+            error = shareable_text(redact_text(error))
+            error = error if len(error) <= ERROR_CHARS else error[: ERROR_CHARS - 1] + "…"
         provenance = self.provenance.model_copy(
             update={"ended_utc": utc_now(), "models_returned": list(models_returned)}
         ).model_dump(mode="json")
@@ -282,7 +323,7 @@ class MechRunWriter:
             "error": error,
             "name": self.config.name,
             "identity": self.identity,
-            "inputs": [run.ref() for run in self.inputs],
+            "inputs": [run.ref(self.run.path) for run in self.inputs],
             "config_sha256": self.config.sha256,
             "config": self.config.model_dump(mode="json"),
             "details": self.details,
@@ -294,7 +335,8 @@ class MechRunWriter:
         atomic_write_json(self.run.run_json, record)
         atomic_write_json(self.run.path / ARTIFACT_RECEIPT, receipt.model_dump(mode="json"))
         write_manifest(self.run, run_root=receipt.run_root)
-        append_index(self.run, status, command=f"mech {self.command}", error=error)
+        append_index(self.run, status, command=f"mech {self.command}",
+                     error=error[:500] if error else error)  # fmt: skip
         return MechRun(
             path=self.run.path, run_id=self.run.run_id, command=self.command, status=status,
             run_root=receipt.run_root, checks=dict(self.checks),

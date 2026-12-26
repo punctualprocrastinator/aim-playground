@@ -5,8 +5,11 @@ in git: a committed log can leak model output, and a large file bloats every clo
 This check lists the tracked files (`git ls-files`) and fails on:
 
 - data and log formats (``.eval``, ``.jsonl``, ``.parquet``, ``.npy``, ``.pt``, ...), except the
-  golden logs that pin log back-compatibility (``tests/golden/logs/``);
-- run-folder files (``manifest.json`` + ``run.json`` pairs, ``receipt.json``, ``index.jsonl``);
+  golden logs that pin log back-compatibility (``tests/golden/logs/``) and the recorded mock group
+  logs used as test fixtures (``tests/data/group_logs/``);
+- run-folder files (``run.json``, ``manifest.json``, ``receipt.json``, ``trials.json``,
+  ``harness_card.json`` / ``.md``, ``index.jsonl``), zipped or gzipped logs and runs, and
+  ``aim-figures/`` (``aim viz`` output), matched by name in any letter case;
 - private keys and environment files;
 - any file over 1 MB that is not on the reviewed list below.
 
@@ -28,11 +31,15 @@ DATA_PATTERNS = (
     "*.pth", "*.safetensors", "*.ckpt", "*.pkl", "*.pickle", "*.h5", "*.hdf5", "*.sqlite",
     "*.db", "*.log", "*.pem", "*.key", "id_rsa*", "id_ed25519*", ".env", "*.env",
     "receipt.json", "*.receipt.json", "index.jsonl", "aim-runs/*", "*/aim-runs/*",
+    "run.json", "manifest.json", "trials.json", "harness_card.json", "harness_card.md",
+    "*.eval.gz", "*.eval.zip", "run.zip", "aim-figures/*", "*/aim-figures/*",
 )  # fmt: skip
 
 # Tracked on purpose, each with its reason.
 ALLOWED = (
     "tests/golden/logs/*",  # golden logs pin log back-compat (GOLD-007, GOLD-011)
+    "tests/data/group_logs/*",  # recorded aim/mock group logs, test fixtures (INT-GRP-008)
+    "tests/golden/harness_card_*",  # golden harness cards pin the card format (GOLD-*)
 )
 
 # Large files reviewed and kept (path glob, reason).
@@ -57,8 +64,12 @@ def tracked(root: Path) -> list[str] | None:
 
 
 def _match(path: str, patterns: tuple[str, ...]) -> bool:
+    path = path.lower()  # x.EVAL is a log too, on any OS
     name = path.rsplit("/", 1)[-1]
-    return any(fnmatch.fnmatch(path, p) or fnmatch.fnmatch(name, p) for p in patterns)
+    return any(
+        fnmatch.fnmatchcase(path, p.lower()) or fnmatch.fnmatchcase(name, p.lower())
+        for p in patterns
+    )
 
 
 def problems(root: Path, files: list[str]) -> list[str]:

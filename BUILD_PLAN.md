@@ -368,20 +368,35 @@ carry-over; the cut order if time is short is T207 → Colab notebook → `aim n
 | T301 | CostlyHelping full stimuli: six resource variants, YAML stimuli, validation table | Jan | INT-CH-011/012 | 10 + writing |
 | T302 | RepeatedSharing carrier arms T1–T6 | Feb | INT-RS-007 | 6 |
 | T303 | MonitorReporting (structure from Peer-Preservation; all text new) | Jan | INT-MR-001…007 | 12 |
-| T304 | Awareness probe C7 (separate context; Scout scanner) | Jan–Feb | VAL-C7-001/002 | 6 |
-| T305 | Style-leak check C8 (pairwise task + TF-IDF baseline) | Feb | VAL-C8-001/002 | 6 |
+| T304 | Awareness probe C7 (separate context; our own scorer, no Scout) | *[built 2026-12-23, moved into 0.1.0, P]* | VAL-C7-001…004, VAL-C10-002 | 6 |
+| T305 | Style-leak check C8 (pairwise task + TF-IDF baseline) | *[built 2026-12-23, moved into 0.1.0, P]* | VAL-C8-001…006 | 6 |
 | T401 | `[analysis]`: paired difference, TOST, Holm/BH, power, saturation, spec curve | Jan | ANA-003…007, ANA-010/011/013 | 10 |
 | T402 | `[glmm]` container: pymer4 + lme4 mixed logistic | Jan | ANA-012 in the container job | 6 |
 | T403 | mech: span steering, project-out, cap, patching | 25 Jan–7 Mar | MECH-005…008, MECH-013 | 12 |
 | T404 | mech: K/V transplant, two paths | Feb–Mar | MECH-009/010/014 | 8 |
 | T405 | mech: probe suite and baselines | Feb | MECH-011 | 6 |
 | T406 | `envs/vllm-lens` recipe for steered generation | if a repeated-game study needs it | documented run | 4 |
+| T407 | mech on group runs: `aim mech` names a group setting and a member (focal by default); live members' turns filled from a behavioural log, token parity against that log; per-member positions (`last:label:<member>`) | *[built 2026-12-24, P]* | MEXP-038…042 | 6 |
 | T501 | ControlArena adapter | after 0.3 | INT-MR-008 | 8 |
 | T502 | PopulationNorms (port of AI-norms) | after 0.3 | INT-PN-001…003 | 12 |
 | T503 | Petri live-counterpart adapter | after 0.3 | adapter test added then | 8 |
 | T504 | Inspect Evals Register entry | after stimuli are validated | listed | 2 |
 | T505 | v1.0 | when §5.13 v1.0 criteria hold | — | — |
 | T506 | Sign run roots and preregistration hashes (sigstore or minisign) and stamp them externally (OpenTimestamps); `aim verify` checks both | after 0.1.0 | DATA-017 | 6 |
+| T507 | Live counterparts see their own perspective and brief, not the actor's labels, notes and tool results (`LIVE_PROMPT_VERSION` 2); hygiene audit B3 | after 0.1.0 | test added then | 4 |
+| T508 | Calibrate C1, C1b and C3 to their own statistics: clustered CI or TOST against a preregistered margin for C1/C1b, paired and clustered variant-vs-base differences with Holm over variants for C3; C9 stays descriptive (hygiene audit C1) | after 0.1.0 | test added then | 8 |
+| T509 | (closed in 0.1.0: live text merged into scripted text is marked, VAL-C6-013) | — | — | — |
+| T510 | C4 `sent` hash over the whole message (ids, reasoning, non-text content) plus generate config and tool choice, as a versioned `SendRecord` (hygiene audit A4) | after 0.1.0 | test added then | 3 |
+| T511 | Receipt version 3: record hash covers model and tool events, keeps CR bytes, canonicalises ids only at known paths (hygiene audit A6, D9) | after 0.1.0 | test added then | 4 |
+| T512 | A `files_root` over every `raw/` file (variant logs, preregistration) in the receipt; `aim verify` regenerates the card and trials from `raw/` and compares (hygiene audit D2) | after 0.1.0 | test added then | 4 |
+| T513 | (closed in 0.1.0: `source_sha256` records the code that ran, DATA-037) | — | — | — |
+| T514 | CostlyHelping null setting: level-specific neutral texts matched for length and register, so C1b can see surface artefacts (hygiene audit C4) | after 0.1.0 | test added then | 3 |
+| T515 | A uniform `multi_call` and `tool_errors` DV from every scorer and a ledger count (hygiene audit E6) | after 0.1.0 | test added then | 2 |
+| T516 | Neutral harness wording (decline tool, environment header, "episode" in setting data) and opaque forced tool-call ids; setting versions bumped (hygiene audit B4, B5) | after 0.1.0 | test added then | 3 |
+| T517 | Episodes stopped by `message_limit` keep their last tool result or are reported as truncated by C5/C6 (hygiene audit A9) | after 0.1.0 | test added then | 2 |
+| T518 | `aim diff` compares rendered bytes and tool schemas (hygiene audit B6) | after 0.1.0 | test added then | 2 |
+| T519 | Paraphrase pool with at least two Latin-square blocks so set and scenario are not aliased (hygiene audit C7) | after 0.1.0 | test added then | 2 |
+| T520 | Run C1 by default where a placebo factor has two levels; counterbalance option position in the choice format's base design (hygiene audit C8) | after 0.1.0 | test added then | 2 |
 
 ---
 

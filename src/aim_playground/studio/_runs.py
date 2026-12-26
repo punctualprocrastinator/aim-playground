@@ -17,6 +17,7 @@ from ..card import HarnessCard, card_markdown
 from ..rundir import MANIFEST_NAME, RUN_NAME, RunDir, verify_run
 from ._mech import is_mech_run
 from ._scenarios import StudioInputError
+from ._security import own_file
 
 __all__ = [
     "RUN_ID",
@@ -52,6 +53,8 @@ def run_folder(root: Path, run_id: str) -> RunDir:
 
 
 def _json(path: Path) -> dict[str, Any] | None:
+    if not own_file(path):
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -93,6 +96,33 @@ def small_model(model: object) -> bool:
     return bool(sizes) and max(sizes) <= SMALL_MODEL_PARAMS
 
 
+CHECK_ORDER = ("parity", "ledger", "placebo", "null_setting", "noise_floor", "invariance",
+               "scaffold_ablation", "replay", "awareness", "style_leak")  # fmt: skip
+"""The behavioural checks in the order the harness card prints them."""
+
+
+def card_verdicts(card: HarnessCard) -> dict[str, bool | None]:
+    """Each check that ran on `card`, with its verdict (None: no verdict), in card order.
+
+    Parity passes when no sample mismatches and the ledger when it does not differ by cell, as in
+    `HarnessCard.failed_checks`; checks that did not run are left out.
+    """
+    out: dict[str, bool | None] = {
+        "parity": not card.parity.mismatches,
+        "ledger": card.ledger.get("differs_by_cell") is not True,
+    }
+    for name in CHECK_ORDER[2:]:
+        section = getattr(card, name)
+        if isinstance(section, dict):  # awareness (C7) is a free-form section
+            passed = cast("dict[str, Any]", section).get("passed")
+            out[name] = passed if isinstance(passed, bool) else None
+        elif section is not None:
+            out[name] = section.passed
+    for name, result in card.extra.items():
+        out[name] = result.passed
+    return out
+
+
 def _summary(run: RunDir) -> dict[str, Any] | None:
     record = _json(run.run_json)
     if record is None:
@@ -101,12 +131,21 @@ def _summary(run: RunDir) -> dict[str, Any] | None:
     config: dict[str, Any] = prov.get("config") or {}
     card = _json(run.derived / "harness_card.json")
     failed: list[str] | None = None
+    no_verdict: list[str] | None = None
     if card is not None:
         try:
-            failed = HarnessCard.model_validate(card).failed_checks()
+            parsed = HarnessCard.model_validate(card)
         except ValueError:
-            failed = None
-    status = "failed" if record.get("error") else "sealed" if run.manifest.is_file() else "open"
+            pass
+        else:
+            failed = parsed.failed_checks()
+            no_verdict = [name for name, v in card_verdicts(parsed).items() if v is None]
+    if record.get("status") == "aborted":  # interrupted: Ctrl-C, or Stop in the studio
+        status = "stopped"
+    elif record.get("error"):
+        status = "failed"
+    else:
+        status = "sealed" if run.manifest.is_file() else "open"
     return {
         "run_id": run.run_id,
         "kind": _kind(record),
@@ -124,11 +163,15 @@ def _summary(run: RunDir) -> dict[str, Any] | None:
         "example": record.get("example") is True,
         "small_model": _kind(record) == "mech" and small_model(prov.get("model")),
         "failed_checks": failed,
+        "no_verdict_checks": no_verdict,
     }
 
 
 def list_runs(root: Path, limit: int = 200, *, kind: str | None = None) -> list[dict[str, Any]]:
-    """The runs under `root`, newest first (folder names start with the UTC start time).
+    """The runs under `root`, newest first by the start time each run recorded.
+
+    A folder name is not a date (``aim run --out`` takes any name), so the order comes from
+    run.json's ``provenance.started_utc``, else the time run.json was last written.
 
     Args:
         root: The runs folder.
@@ -140,13 +183,27 @@ def list_runs(root: Path, limit: int = 200, *, kind: str | None = None) -> list[
         return []
     folders = [p for p in root.iterdir() if p.is_dir() and (p / RUN_NAME).is_file()]
     out: list[dict[str, Any]] = []
-    for path in sorted(folders, key=lambda p: p.name, reverse=True):
+    for path in sorted(folders, key=_started, reverse=True):
         if len(out) >= limit:
             break
         found = _summary(RunDir(path))
         if found is not None and (kind is None or found["kind"] == kind):
             out.append(found)
     return out
+
+
+def _started(folder: Path) -> tuple[str, str]:
+    """Sort key: the run's recorded UTC start (ISO), else run.json's modification time."""
+    from datetime import UTC, datetime
+
+    record = _json(folder / RUN_NAME) or {}
+    prov: Any = record.get("provenance")
+    found: dict[str, Any] = cast("dict[str, Any]", prov) if isinstance(prov, dict) else {}
+    started: Any = found.get("started_utc")
+    if not isinstance(started, str) or not started:
+        stamp = (folder / RUN_NAME).stat().st_mtime
+        started = datetime.fromtimestamp(stamp, UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return started, folder.name
 
 
 def read_card(run: RunDir) -> HarnessCard | None:
@@ -169,6 +226,9 @@ def run_detail(root: Path, run_id: str) -> dict[str, Any]:
     prov: dict[str, Any] = record.get("provenance") or {}
     out["command"] = prov.get("command")
     out["mech"] = _mech_detail(run, record) if is_mech_run(record) else None
+    from ._group import is_group_run
+
+    out["group"] = out["mech"] is None and is_group_run(run.path, logs)
     return out
 
 
@@ -179,7 +239,7 @@ def _mech_detail(run: RunDir, record: dict[str, Any]) -> dict[str, Any]:
     """
     section = run.derived / "mechanistic.md"
     try:
-        markdown = section.read_text(encoding="utf-8") if section.is_file() else None
+        markdown = section.read_text(encoding="utf-8") if own_file(section) else None
     except OSError:
         markdown = None
     checks: dict[str, Any] = record.get("checks") or {}
@@ -262,22 +322,29 @@ def compare(root: Path, run_ids: list[str]) -> dict[str, Any]:
         verdicts: dict[str, bool | None] = {}
         rows: dict[str, dict[str, Any]] = {}
         if card is not None:
-            for name in ("placebo", "null_setting", "invariance", "scaffold_ablation",
-                         "noise_floor", "replay", "style_leak"):  # fmt: skip
-                section = getattr(card, name)
-                if section is not None:
-                    verdicts[name] = section.passed
-            verdicts["parity"] = not card.parity.mismatches
-            for name, result in card.extra.items():
-                verdicts[name] = result.passed
+            verdicts = card_verdicts(card)
             for row in card.effects:
                 key = (row.factor, f"{row.levels[0]} vs {row.levels[1]}", row.dv)
                 effects.add(key)
                 rows[" | ".join(key)] = row.model_dump(mode="json")
         checks |= set(verdicts)
-        columns.append({**summary, "verdicts": verdicts, "effects": rows})
+        from ._group import is_group_run
+
+        record = _json(run.run_json) or {}
+        group = is_group_run(run.path, cast("dict[str, str]", record.get("logs") or {}))
+        columns.append({**summary, "verdicts": verdicts, "effects": rows, "group": group})
+    # runs of different designs (another setting, or a group run beside a two-agent one) do not
+    # measure the same things: say so, rather than tabulate them as if they did (AUD-GROUP-44)
+    designs = sorted({f"{c.get('setting') or 'unknown'}{' (group)' if c.get('group') else ''}"
+                      for c in columns})  # fmt: skip
+    differ = None
+    if len(designs) > 1:
+        differ = (f"These runs are different designs ({', '.join(designs)}): their checks and "
+                  "effects are not the same measurements, so a row can hold different things. "
+                  "Compare runs of one setting.")  # fmt: skip
     return {
         "runs": columns,
-        "checks": sorted(checks),
+        "designs_differ": differ,
+        "checks": [c for c in CHECK_ORDER if c in checks] + sorted(checks - set(CHECK_ORDER)),
         "effects": [" | ".join(k) for k in sorted(effects)],
     }

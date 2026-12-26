@@ -60,7 +60,10 @@ def paraphrase_rotation(scenario_ids: list[str], sets: list[str]) -> dict[str, s
     ``n`` scenarios take the sets in order, each further block of ``n`` takes the next row, so the
     pairing of scenario content and set changes from block to block. A scenario keeps its set in
     every design cell, so contrasts between cells stay paired within the scenario, and each set
-    meets each factor level equally often.
+    meets each factor level equally often. With exactly ``n`` scenarios there is one block: each
+    set goes with one scenario only, so paraphrase set and scenario content are aliased (the
+    shipped pool of 5 scenarios and 5 sets is such a case). Separating the two needs at least
+    ``2 n`` scenarios (T519).
 
     Args:
         scenario_ids: Scenario ids in design order; a multiple of ``len(sets)``.

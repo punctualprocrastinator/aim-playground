@@ -1,6 +1,6 @@
 /* AIM Playground docs theme for mkdocs-material (brand/BRAND.md, "The docs site").
    The site is set like a parallel-text edition: near-white leaves, black ink, one bookcloth green.
-   It has its own palette (the studio keeps its tokens for now); tests/studio/test_studio_brand.py checks
+   The studio sets the same palette and faces (its static/css/tokens.css); tests/studio/test_studio_brand.py checks
    that every role is defined in both schemes and passes WCAG AA. Fonts are self-hosted
    (theme.font: false), never from a CDN. */
 
@@ -128,3 +128,41 @@
 /* screenshots of the studio: one per theme, shown in the matching scheme */
 [data-md-color-scheme="default"] img.only-dark, [data-md-color-scheme="slate"] img.only-light { display: none; }
 .md-typeset img.shot { border: 1px solid var(--rule); }
+
+/* wordmark (partials/wordmark.html): "AIM" opens to "AI Morality" and closes again, about 1.2 s, once per visit
+   after the header face has loaded (html.aim-wm-play, set by the partial's script); it opens on hover or focus
+   and stays open while there. Each added run grows out of the letter before it inside a box whose width opens
+   from zero, so only the title's own text moves: the header and nav keep their size. At rest the header
+   reads "AIM Playground", the name the site goes by, which fits beside the tabs and on a phone; the full name
+   is the gloss. The new letters come in green, the one accent, and settle to ink. The mark swings once with it. */
+.aim-wm__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.aim-wm__grow { --w: .3em; display: inline-block; max-width: 0; overflow: clip; vertical-align: top; white-space: nowrap; }
+.aim-wm__grow--tail { --w: 3.6em; }
+.aim-wm__grow > span { display: inline-block; opacity: 0; transform: translateX(-.35em); color: var(--action); }
+.md-header__button.md-logo, .md-header__button.md-logo svg { transform-origin: 50% 12%; }
+html.aim-wm-play .aim-wm__grow { animation: aim-wm-open 1.2s cubic-bezier(.3, .7, .2, 1) backwards; }
+html.aim-wm-play .aim-wm__grow > span { animation: aim-wm-ink 1.2s cubic-bezier(.3, .7, .2, 1) backwards; }
+html.aim-wm-play .aim-wm__grow--tail > span { animation-delay: 40ms; }
+html.aim-wm-play .md-header__button.md-logo { animation: aim-wm-swing 1.2s ease-in-out backwards; }
+@keyframes aim-wm-open { 0%, 8% { max-width: 0; } 38%, 72% { max-width: var(--w); } 100% { max-width: 0; } }
+@keyframes aim-wm-ink {
+  0%, 10% { opacity: 0; transform: translateX(-.35em); color: var(--action); }
+  36% { opacity: 1; transform: none; color: var(--action); }
+  72% { opacity: 1; transform: none; color: var(--text); }
+  100% { opacity: 0; transform: none; color: var(--text); }
+}
+@keyframes aim-wm-swing { 0%, 8% { transform: none; } 30% { transform: rotate(3deg); } 55% { transform: rotate(-2deg); } 78% { transform: rotate(.8deg); } 100% { transform: none; } }
+.aim-wm__grow { transition: max-width .32s cubic-bezier(.3, .7, .2, 1); }
+.aim-wm__grow > span { transition: opacity .24s ease-out .06s, transform .32s cubic-bezier(.3, .7, .2, 1), color .6s ease .3s; }
+@media (hover: hover) {
+  .md-header__inner:has(.md-logo:hover, .md-header__title:hover) .aim-wm__grow { max-width: var(--w); }
+  .md-header__inner:has(.md-logo:hover, .md-header__title:hover) .aim-wm__grow > span { opacity: 1; transform: none; color: var(--text); }
+  .md-header__inner:has(.md-logo:hover) .md-logo svg { animation: aim-wm-swing .9s ease-in-out; }
+}
+.md-header__inner:has(.md-logo:focus-visible) .aim-wm__grow { max-width: var(--w); }
+.md-header__inner:has(.md-logo:focus-visible) .aim-wm__grow > span { opacity: 1; transform: none; color: var(--text); }
+@media (prefers-reduced-motion: reduce) {
+  .aim-wm__grow, .aim-wm__grow > span, .md-header__button.md-logo, .md-header__button.md-logo svg { animation: none !important; transition: none !important; }
+  .md-header__inner:has(.md-logo) .aim-wm__grow { max-width: 0 !important; }
+  .md-header__inner:has(.md-logo) .aim-wm__grow > span { opacity: 0 !important; }
+}

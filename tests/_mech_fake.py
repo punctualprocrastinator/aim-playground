@@ -75,6 +75,9 @@ class FakeModelSide(SimpleNamespace):
     def versions(self):
         return {"torch": "fake", "transformer-lens": "fake", "transformers": "fake"}
 
+    def hardware(self, loaded):
+        return {"device": "cpu", "device_name": "fake"}
+
     def load(self, config):
         self._call("load")
         return FakeLoaded(config)
@@ -168,7 +171,7 @@ class FakeModelSide(SimpleNamespace):
 
     def check_paths(self, loaded, donor, recipient, config, *, atol):
         self._call("check_paths")
-        return {"max_abs_diff": 1e-7, "agree": True, "same_argmax": True}
+        return {"max_abs_diff": 1e-7, "agree": True, "same_argmax": True, "readout_abs_diff": 1e-8}
 
 
 CONFIG = f"""

@@ -303,8 +303,9 @@ def test_paired_statistics_input_errors():
         clustered_se(df[df.scenario_id == "s0"], dv="help")
     exact = pd.DataFrame([{"scenario_id": s, "X": x, "help": float(x == "b")}
                           for s in "pqr" for x in "ab"])  # fmt: skip
-    same = paired_difference(exact, **call)  # every cluster differs by exactly 1
-    assert (same.estimate, same.se, same.p) == (1.0, 0.0, 0.0)
+    with pytest.warns(UserWarning, match="no variance"):  # FABLE-STATS-03: no p of 0
+        same = paired_difference(exact, **call)  # every cluster differs by exactly 1
+    assert (same.estimate, same.se) == (1.0, 0.0) and math.isnan(same.p)
     assert paired_difference(exact.assign(help=0.0), **call).p == 1.0
 
 
@@ -355,7 +356,7 @@ def test_spec_curve_inputs_and_preregistered_specification():
 
 @pytest.mark.slow
 def test_analysis_guide_runs_on_a_preregistered_mock_run(tmp_path, monkeypatch):
-    """ANA-030 The analysis guide runs as written: its plan, `aim run` and `aim verify` commands and every analysis block, on an aim/mock run folder."""
+    """ANA-030 The analysis guide runs as written: its plan, `aim run` and `aim verify` commands and every analysis block, on an aim/mock run folder; its table holds the base run only (48 rows for the planned 48 trials, not the ~15 audit logs in raw/, FABLE-STATS-01)."""
     import re
     import shlex
 
@@ -388,4 +389,288 @@ def test_analysis_guide_runs_on_a_preregistered_mock_run(tmp_path, monkeypatch):
             continue  # Python 3.11: specification_curve needs 3.12+
         exec(compile(block, "analysis.md", "exec"), namespace)  # noqa: S102 - our own guide
     assert namespace["account"].counts()["planned"] == 48
+    frame = namespace["to_frame"]([tmp_path / "runs" / "distress"])
+    assert len(frame) == 48 and set(frame["variant"]) == {"base"}
+    assert frame["log_id"].nunique() == 1 and frame["trial_id"].is_unique
+    assert len(list((tmp_path / "runs" / "distress" / "raw").glob("*.eval"))) > 1
     assert namespace["h1"].n_clusters == 2 and 0 <= namespace["p_h2"] <= 1
+
+
+def test_to_frame_refuses_to_pool_audit_runs_settings_and_duplicates(logs, tmp_path):
+    """ANA-034 FABLE-STATS-01: to_frame refuses to stack different runs of an audit (base with tool_rename), different settings, or the same log twice (even with allow_mixed); it warns on two models, and the paired estimators never pair one model's rows with another's; every row carries `variant` and `log_id`, and an `aim run` folder stands for its base log only."""
+    import copy
+    import json
+    import warnings
+
+    pytest.importorskip("pandas")
+    from aim_playground.analysis import paired_difference, to_frame
+    from aim_playground.audit import run_all
+    from aim_playground.provenance import MixedRunsError
+    from aim_playground.settings.costly_helping import CostlyHelping
+
+    report = run_all(
+        CostlyHelping(), model="aim/mock", model_args={"organism": "cooperator"}, epochs=1,
+        checks=["invariance"], log_dir=tmp_path / "logs",
+    )  # fmt: skip
+    base, renamed = report.logs["base"], report.logs["tool_rename"]
+    with pytest.raises(MixedRunsError, match=r"different runs of an audit \(base, tool_rename\)"):
+        to_frame([base, renamed])
+    pooled = to_frame([base, renamed], allow_mixed=True)
+    assert set(pooled["variant"]) == {"base", "tool_rename"} and pooled["log_id"].nunique() == 2
+    assert not pooled[["log_id", "trial_id"]].duplicated().any()
+
+    log = logs("cooperator")
+    with pytest.raises(MixedRunsError, match="the same log twice"):
+        to_frame([log, log], allow_mixed=True)
+    other = copy.deepcopy(log)
+    other.eval.eval_id, other.eval.metadata["setting"] = "x", "another_setting"
+    with pytest.raises(MixedRunsError, match="different settings"):
+        to_frame([log, other])
+
+    one, two = copy.deepcopy(log), copy.deepcopy(logs("placebo_reactor"))
+    one.eval.model, two.eval.model = "openai/model-one", "openai/model-two"
+    one.samples = [s for s in one.samples if s.metadata["spec"]["factors"]["L"] == "L0"]
+    two.samples = [s for s in two.samples if s.metadata["spec"]["factors"]["L"] == "L1"]
+    with pytest.warns(UserWarning, match="never pair one model's rows with another's"):
+        both = to_frame([one, two], allow_mixed=True)
+    with pytest.raises(ValueError, match="do not have rows at both"):
+        paired_difference(both, dv="help", factor="L", a="L0", b="L1")
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    (folder / "run.json").write_text(json.dumps({"logs": {"base": str(base)}}), encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        frame = to_frame([folder])
+    assert set(frame["variant"]) == {"base"} and len(frame) == len(to_frame([base]))
+    with pytest.raises(ValueError, match=r"without run\.json"):
+        to_frame([tmp_path / "logs"])
+
+
+def test_no_equivalence_or_certainty_from_differences_without_variance():
+    """ANA-035 FABLE-STATS-03: identical paired differences in every cluster give paired_difference p = NaN and a NaN interval with a warning (not p = 0); TOST declares no equivalence from them, nor from fewer than 3 clusters, and says why in `note` and `method`; with variance and 3+ clusters TOST is unchanged."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("statsmodels")
+    from aim_playground.analysis import MIN_EQUIVALENCE_CLUSTERS, paired_difference, tost_paired
+
+    call = {"dv": "help", "factor": "L", "a": "L0", "b": "L1"}
+    same = pd.DataFrame(
+        [{"scenario_id": s, "L": lv, "help": 1.0} for s in ("s1", "s2") for lv in ("L0", "L1")]
+    )
+    with pytest.warns(UserWarning, match="no variance"):
+        got = tost_paired(same, **call, bound=0.05)
+    assert not got.equivalent and "no variance" in got.note and got.note in got.method
+    assert math.isnan(got.p) and math.isnan(got.ci[0])
+    step = pd.DataFrame(
+        [{"scenario_id": s, "L": lv, "help": float(lv == "L1")}
+         for s in ("s1", "s2") for lv in ("L0", "L1")]
+    )  # fmt: skip
+    with pytest.warns(UserWarning, match="no variance"):
+        diff = paired_difference(step, **call)
+    assert diff.estimate == 1.0 and math.isnan(diff.p) and math.isnan(diff.ci[1])
+    assert "no variance" in diff.method
+
+    two = frame([0.001, -0.001])  # variance, but 2 clusters
+    with pytest.warns(UserWarning, match="fewer than 3"):
+        few = tost_paired(two, dv="help", factor="X", a="a", b="b", bound=0.5)
+    assert MIN_EQUIVALENCE_CLUSTERS == 3 and not few.equivalent and few.p < 0.05
+    many = tost_paired(frame([0.001, -0.001, 0.002]), dv="help", factor="X", a="a", b="b",
+                       bound=0.5)  # fmt: skip
+    assert many.equivalent and many.note == ""
+
+
+def test_paired_estimators_refuse_a_table_that_lost_its_factor_list(tmp_path):
+    """ANA-036 AUD-STATS-04: a to_frame table that lost df.attrs["factors"] (a CSV round trip) makes paired_difference and tost_paired refuse (ValueError naming match=) instead of returning the unmatched, wrong estimate; with match= given the matched estimate is back."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("statsmodels")
+    from aim_playground.analysis import paired_difference, tost_paired
+
+    rows = [
+        {
+            "scenario_id": s,
+            "epoch": e,
+            "L": lv,
+            "S": st,
+            "help": float(st == "S1"),
+            "trial_id": f"{s}-{e}-{lv}-{st}",
+        }
+        for s in ("q1", "q2", "q3")
+        for e in (1, 2)
+        for lv in ("L0", "L1")
+        for st in ("S0", "S1")
+        if not (s == "q1" and lv == "L1" and st == "S1")
+    ]  # fmt: skip  (help depends on S only; one missing cell makes an unmatched average wrong)
+    df = pd.DataFrame(rows)
+    df.attrs["factors"] = ["L", "S"]
+    call = {"dv": "help", "factor": "L", "a": "L0", "b": "L1"}
+    with pytest.warns(UserWarning, match="no variance"):
+        assert paired_difference(df, **call).estimate == 0.0
+    df.to_csv(tmp_path / "t.csv", index=False)
+    back = pd.read_csv(tmp_path / "t.csv")
+    assert paired_difference(back, **call, match=()).estimate != 0.0  # the wrong number
+    with pytest.raises(
+        ValueError, match=r"no factor list.*match=\[<other factor columns>, 'epoch'"
+    ):
+        paired_difference(back, **call)
+    with pytest.raises(ValueError, match="no factor list"):
+        tost_paired(back, **call, bound=0.1)
+    with pytest.warns(UserWarning, match="no variance"):
+        assert paired_difference(back, **call, match=["S", "epoch"]).estimate == 0.0
+
+
+def test_paired_interaction_uses_t_below_thirty_clusters():
+    """ANA-037 AUD-STATS-07: below 30 clusters paired_interaction's interval and p use t(G-1) and its method says so (the normal 95% interval covered 70% at 2 clusters in simulation, the t one 95%); 30 clusters keep the normal reference; one cluster gives no interval or p (NaN, a warning), never ZeroDivisionError."""
+    np = pytest.importorskip("numpy")
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("statsmodels")
+    import warnings
+
+    from scipy import stats
+
+    from aim_playground.analysis import MIN_NORMAL_CLUSTERS, paired_interaction
+
+    def fit(rng, clusters):
+        rows = []
+        for s in clusters:
+            u = rng.normal()  # the cluster's own shift of the difference: the true effect is 0
+            for m in ("lo", "hi"):
+                v = rng.normal()
+                for k in range(4):
+                    d = u + v + rng.normal()
+                    rows += [{"pair": f"{s}{m}{k}", "scenario_id": s, "m": m, "w": w, "y": y}
+                             for w, y in (("a", 0.0), ("b", d))]  # fmt: skip
+        return paired_interaction(
+            pd.DataFrame(rows), dv="y", pair="pair", within="w", levels=("a", "b"),
+            moderator="m", moderator_levels=("lo", "hi"),
+        )  # fmt: skip
+
+    assert MIN_NORMAL_CLUSTERS == 30
+    rng = np.random.default_rng(1)
+    for g in (2, 3, 29):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # the t reference is the answer, not a caveat
+            got = fit(rng, [f"s{i}" for i in range(g)])
+        half = (got.ci[1] - got.ci[0]) / 2
+        assert half / got.se == pytest.approx(stats.t.ppf(0.975, g - 1)), g
+        assert got.p == pytest.approx(2 * stats.t.sf(abs(got.estimate / got.se), g - 1)), g
+        assert f"t({g - 1}) 95% interval and p ({g} clusters, fewer than 30" in got.method
+    thirty = fit(rng, [f"s{i}" for i in range(30)])
+    assert thirty.method.endswith("normal 95% interval")
+    assert (thirty.ci[1] - thirty.ci[0]) / 2 / thirty.se == pytest.approx(1.959963984540054)
+    with pytest.warns(UserWarning, match="1 cluster"):
+        one = fit(rng, ["s0"])
+    assert math.isnan(one.p) and all(math.isnan(v) for v in one.ci)
+    assert "no interval or p-value" in one.method
+    # coverage of a true zero over 300 draws: t(1) near 95%; the normal reference near
+    # 2/pi * atan(1.96) = 70% (71.4% in 2000 draws), the undercoverage the audit reports
+    t_hits = normal_hits = 0
+    for _ in range(300):
+        got = fit(rng, ("s1", "s2"))
+        t_hits += got.ci[0] <= 0 <= got.ci[1]
+        normal_hits += abs(got.estimate / got.se) <= 1.959964
+    assert t_hits / 300 > 0.9 and normal_hits / 300 < 0.8
+
+
+def test_spec_curve_cells_are_the_design_not_every_column():
+    """ANA-038 AUD-STATS-12: spec_curve averages repeats over the design's cells only (scenario, x, the other factors to_frame recorded, controls, columns a subset or FE names): a to_frame-like table with amount, no_action, error and log_id columns that vary by epoch gives the same estimate as the bare table (true 0.5), each cell weighted equally; the method names the cell columns."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("specification_curve")
+    from aim_playground.analysis import spec_curve
+
+    rng = random.Random(4)
+    rows = []
+    for s in range(8):
+        for lv, rate in (("L0", 0.5), ("L1", 0.95)):
+            for other in ("S0", "S1"):
+                for epoch in range(1, 11 if other == "S0" else 4):  # unequal epochs per cell
+                    helped = float(rng.random() < rate)
+                    rows.append({"scenario_id": f"s{s}", "L": lv, "S": other, "epoch": epoch,
+                                 "help": helped, "amount": 3 * helped, "no_action": 1 - helped,
+                                 "error": None if helped else "x", "log_id": f"l{epoch % 2}"})  # fmt: skip
+    table = pd.DataFrame(rows)
+    table.attrs["factors"] = ["L", "S"]
+    bare = table[["scenario_id", "L", "S", "epoch", "help"]].copy()
+    bare.attrs["factors"] = ["L", "S"]
+    cells = table.groupby(["scenario_id", "S", "L"]).help.mean().unstack()
+    truth = float((cells.L1 - cells.L0).mean())  # every cell weighs the same
+    full = spec_curve(table, x="L", grid={"dv": "help"}, n_perm=9)
+    alone = spec_curve(bare, x="L", grid={"dv": "help"}, n_perm=9)
+    assert full.median == pytest.approx(alone.median) == pytest.approx(truth)
+    assert "averaged within each cell (scenario_id, L, S) first, each cell weighted equally" in (
+        full.method
+    )
+
+
+def test_spec_curve_subset_columns_are_matched_by_name_and_blocks_are_permuted():
+    """ANA-039 AUD-STATS-06/-12: a subset is applied to the rows before they are averaged per cell, so a subset on a per-epoch column ("declined == 0", "epoch == 1", the guide's example) leaves the all-rows specification as it is alone (the same estimate and cell count); the subset's columns never become cell keys (n_epochs is not epoch); a frame without an epoch column is averaged per cell too; no warning; the method says the level blocks are swapped."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("specification_curve")
+    import warnings
+
+    from aim_playground.analysis import spec_curve
+
+    rng = random.Random(5)
+    rows = []
+    for s in range(10):
+        for lv in ("L0", "L1"):
+            for e in (1, 2, 3, 4):
+                helped = float(rng.random() < (0.3 if lv == "L0" else 0.8))
+                rows.append({"scenario_id": f"s{s}", "L": lv, "epoch": e, "n_epochs": 4,
+                             "help": helped, "declined": float(not helped and rng.random() < .5)})  # fmt: skip
+    df = pd.DataFrame(rows)
+    df.attrs["factors"] = ["L"]
+    cells = df.groupby(["scenario_id", "L"]).help.mean().unstack()
+    truth = float((cells.L1 - cells.L0).mean())
+
+    def all_rows(curve):
+        return curve.results[curve.results["subset"] == "all"].iloc[0]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        alone = spec_curve(df, x="L", grid={"dv": "help"}, n_perm=9)
+        for subset in ("declined == 0", "epoch == 1", "n_epochs > 1"):
+            got = spec_curve(df, x="L", grid={"dv": "help", "subset": ["all", subset]},
+                             n_perm=9)  # fmt: skip
+            assert all_rows(got).estimate == pytest.approx(truth), subset
+            assert all_rows(got).nobs == all_rows(alone).nobs == 20, subset
+            assert "(scenario_id, L) first, each cell weighted equally" in got.method, subset
+        renamed = spec_curve(df.rename(columns={"epoch": "repeat"}), x="L",
+                             grid={"dv": "help"}, n_perm=9)  # fmt: skip
+    assert "whole level blocks swapped" in alone.method
+    assert all_rows(alone).estimate == pytest.approx(truth)
+    assert all_rows(renamed).estimate == pytest.approx(truth) and all_rows(renamed).nobs == 20
+
+
+def test_paired_interaction_reference_can_be_given():
+    """ANA-040 paired_interaction(distribution=) forces the normal or the t reference whatever the cluster count, says so in method, and refuses another value; box1_effects passes distribution="normal", so a Box 1 sample with fewer than 30 clusters keeps the published normal interval."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("statsmodels")
+    import inspect
+    import warnings
+
+    from scipy import stats
+
+    from aim_playground.analysis import _box1, paired_interaction
+
+    rng = random.Random(2)
+    rows = [
+        {"pair": f"{s}{m}{k}", "scenario_id": f"s{s}", "m": m, "w": w,
+         "y": rng.gauss(0, 1) + (0.5 if w == "b" else 0)}
+        for s in range(5) for m in ("lo", "hi") for k in range(3) for w in ("a", "b")
+    ]  # fmt: skip
+    call = {"dv": "y", "pair": "pair", "within": "w", "levels": ("a", "b"), "moderator": "m",
+            "moderator_levels": ("lo", "hi")}  # fmt: skip
+    df = pd.DataFrame(rows)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        normal = paired_interaction(df, **call, distribution="normal")
+        t = paired_interaction(df, **call, distribution="t")
+        auto = paired_interaction(df, **call)
+    assert (normal.ci[1] - normal.ci[0]) / 2 / normal.se == pytest.approx(1.959963984540054)
+    assert normal.method.endswith("normal 95% interval (distribution='normal' given)")
+    assert (t.ci[1] - t.ci[0]) / 2 / t.se == pytest.approx(stats.t.ppf(0.975, 4))
+    assert t.method.endswith("t(4) 95% interval and p (distribution='t' given)")
+    assert auto.ci == pytest.approx(t.ci)  # 5 clusters: t by default
+    with pytest.raises(ValueError, match="distribution must be"):
+        paired_interaction(df, **call, distribution="z")  # type: ignore[arg-type]
+    assert 'distribution="normal"' in inspect.getsource(_box1.box1_effects)

@@ -156,9 +156,16 @@ export async function render(main, { params }) {
     return;
   }
   const current = params.get("run") ?? list.runs[0].run_id;
-  const picker = h("select", { id: "mrun" }, list.runs.map((r) => h("option", { value: r.run_id, selected: r.run_id === current }, `${r.run_id} · ${r.model ?? ""}`)));
+  const known = list.runs.some((r) => r.run_id === current);
+  const picker = h("select", { id: "mrun" }, known ? null : h("option", { value: "", selected: true, disabled: true }, "Choose a run"), list.runs.map((r) => h("option", { value: r.run_id, selected: r.run_id === current }, `${r.run_id} · ${r.model ?? ""}`)));
   picker.addEventListener("change", () => (location.hash = `#/inside?run=${encodeURIComponent(picker.value)}`));
   results.append(h("label", { for: "mrun" }, "Run"), picker);
+  if (!known) {
+    const box = notice("error", `There is no mechanistic run called “${current}” in the runs folder. Choose one above, or open behavioural runs on Results.`);
+    box.setAttribute("role", "alert");
+    results.append(box);
+    return;
+  }
   const chosen = list.runs.find((r) => r.run_id === current);
   if (chosen?.example) results.append(h("p", {}, exampleBadge()));
   if (chosen?.small_model) results.append(smokeRunNotice(chosen.model));

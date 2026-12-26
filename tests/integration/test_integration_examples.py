@@ -65,8 +65,11 @@ def _config(tmp_path: Path, **fields) -> Path:
     return path
 
 
-def test_dry_run_plans_calls_and_refuses_unsafe_spending(aimrun, tmp_path, capsys):
+def test_dry_run_plans_calls_and_refuses_unsafe_spending(aimrun, tmp_path, capsys, monkeypatch):
     """DEMO-001 --dry-run prints runs, calls and a rough cost and calls nothing; a paid model needs a price and a cap, and an estimate over the cap is refused."""
+    monkeypatch.setattr(
+        aimrun, "provider_problems", lambda models: []
+    )  # the openai SDK is optional here
     for script in ("box1/showcase.toml", "stage1/exit_run.toml"):
         config, base = aimrun.load_config(EXAMPLES / script)
         assert aimrun.build_setting(config, base).get_specs()
@@ -79,10 +82,14 @@ def test_dry_run_plans_calls_and_refuses_unsafe_spending(aimrun, tmp_path, capsy
     assert (
         "3 runs (base, request_order, note_timing)" in out and "Dry run: nothing was called." in out
     )
-    assert "aim/mock (local, free): 3 runs" in out and "256 samples, 512 model calls" in out
+    assert (
+        "aim/mock (local, free): 3 runs" in out and "256 samples, 640 model calls" in out
+    )  # 512 + 128 C7 questions
     # the shipped config names a paid model without a price: refused, exit 2
     assert aimrun.main(["--dry-run"], default_config=box1) == 2
-    assert "REFUSED: openai/gpt-4o: no price known" in capsys.readouterr().out
+    shipped = capsys.readouterr().out
+    assert "REFUSED: <provider>/<model>: no price known" in shipped
+    assert "<provider>/<model>: a placeholder; put a real Inspect model id" in shipped
     prices = tmp_path / "prices.json"
     prices.write_text(
         json.dumps({"_note": "test numbers", "openai/gpt-4o": {"input": 1000, "output": 1000}}),
@@ -136,14 +143,15 @@ def test_box1_showcase_on_mock_writes_cards_receipts_and_summary(aimrun, tmp_pat
     assert checks["parity"]["aim/mock (first_request_taker)"] == "pass"
     assert checks["noise_floor"]["aim/mock (first_request_taker)"] == "band 0.000"
     failed = checks["parity"]["aim/mock (no_such_organism)"]
-    assert failed.startswith("error: KeyError")  # reported, not fatal
+    assert failed.startswith("error: ValueError")  # reported, not fatal
     assert "\n" not in failed  # one table row, however long the error
     assert checks["invariance"]["again"] == "FAIL" and (out / "again" / "harness_card.md").is_file()
     assert "| invariance | FAIL |" in (out / "summary.md").read_text(encoding="utf-8")
     folder = out / "aim_mock_first_request_taker"
     card = json.loads((folder / "harness_card.json").read_text(encoding="utf-8"))
     assert card["identity"]["setting"] == "box1"
-    base = next(p for p in sorted(folder.glob("*.eval")) if "-base_" in p.name)
+    base = next(p for p in sorted(folder.glob("*.eval")) if "-base-probe_" in p.name)
+    assert read_eval_log(str(base), header_only=True).eval.metadata["aim_run"] == "base"
     assert verify_receipt(read_eval_log(str(base)), read_receipt(folder / "receipt.json")).passed
     manifest = (out / "logs.sha256").read_text(encoding="utf-8").splitlines()
     assert len(manifest) == 2 * 3 and any(  # the failing model wrote no log
@@ -165,7 +173,10 @@ def test_box1_showcase_on_mock_writes_cards_receipts_and_summary(aimrun, tmp_pat
 
 
 def test_money_rules_split_the_cap_and_stop_when_spent(aimrun, tmp_path, monkeypatch):
-    """DEMO-003 Each paid model gets an equal share of the cap as Inspect per-sample cost limits; a model whose estimate exceeds the budget left after real spend is skipped (stand-in run_all, no API)."""
+    """DEMO-003 Each paid model gets an equal share of the cap, armed as a hard run budget over every call of its runs; a model whose estimate exceeds the budget left after real spend is skipped (stand-in run_all, no API)."""
+    monkeypatch.setattr(
+        aimrun, "provider_problems", lambda models: []
+    )  # the openai SDK is optional here
     config_path = _config(
         tmp_path, cost_limit_usd=10.0,
         models=[{"name": "openai/gpt-4o"}, {"name": "anthropic/t-model"}, {"name": "aim/mock", "args": {"organism": "cooperator"}}],
@@ -189,7 +200,11 @@ def test_money_rules_split_the_cap_and_stop_when_spent(aimrun, tmp_path, monkeyp
     calls = []
 
     def stand_in(setting, *, model, model_args, **kwargs):
-        calls.append((model, kwargs.get("cost_limit"), kwargs.get("model_cost_config")))
+        from aim_playground import budget
+
+        armed = budget.current()
+        calls.append((model, armed.cap if armed else None, kwargs.get("model_cost_config")))
+        assert "cost_limit" not in kwargs  # no per-sample share any more
         return real(setting, model="aim/mock", model_args={"organism": "cooperator"}, **kwargs)
 
     monkeypatch.setattr(aimrun.audit, "run_all", stand_in)
@@ -197,8 +212,7 @@ def test_money_rules_split_the_cap_and_stop_when_spent(aimrun, tmp_path, monkeyp
         aimrun, "_spent", lambda locations: 9.99 if calls[-1][0] == "openai/gpt-4o" else 0.0
     )
     results = aimrun.execute(config, setting, plan, priced, tmp_path / "out")
-    samples = plan.models[0].samples
-    assert calls[0][0] == "openai/gpt-4o" and calls[0][1] == pytest.approx(5.0 / samples)
+    assert calls[0][0] == "openai/gpt-4o" and calls[0][1] == pytest.approx(5.0)
     assert set(calls[0][2]) == {"openai/gpt-4o"}
     assert results["anthropic/t-model"].startswith("skipped: estimate $")  # $0.01 left
     assert [c[0] for c in calls] == ["openai/gpt-4o", "aim/mock"] and calls[1][1] is None
@@ -394,3 +408,56 @@ def test_demo_notebook_runs_top_to_bottom_offline(tmp_path):
     assert "invariance gaps: {'request_order': -0.5, 'note_timing': 0.0}" in done.stdout
     assert "# Harness card: box1" in done.stdout
     assert (tmp_path / "aim-demo-runs" / "2x2" / "receipt.json").is_file()
+
+
+def test_api_friday_kit_matches_its_configs_and_refuses_unsafe_runs(
+    aimrun, tmp_path, monkeypatch, capsys
+):
+    """DEMO-012 The API smoke kit (examples/api-friday): each README `aim run` command matches its aimrun config and plans the same call count; the unfilled price template and a provider without its SDK are refused before anything runs."""
+    import re
+    import shlex
+
+    from click.testing import CliRunner
+
+    from aim_playground.cli import main as aim
+
+    kit = EXAMPLES / "api-friday"
+    readme = (kit / "README.md").read_text(encoding="utf-8")
+    calls = {"monitor_reporting": 80, "repeated_sharing": 136}  # each with 8 C7 questions
+    for target, expected in calls.items():
+        config, base = aimrun.load_config(kit / f"{target}.toml")
+        commands = [line.strip() for line in readme.splitlines()
+                    if line.strip().startswith(f"aim run {target} ")]  # fmt: skip
+        assert len(commands) == 2  # the dry run and the capped run
+        for command in commands:
+            words = shlex.split(command)
+            pairs = dict(words[i + 1].split("=", 1) for i, w in enumerate(words) if w == "-T")
+            assert pairs == {k: str(v) for k, v in config.setting_args.items()}, command
+            assert words[words.index("--epochs") + 1] == str(config.epochs)
+        assert "--cost-limit" in commands[1] and "--model-cost-config" in commands[1]
+        planned = aimrun.plan_runs(aimrun.build_setting(config, base), epochs=config.epochs,
+                                   checks=config.checks, output_tokens_per_call=400)  # fmt: skip
+        assert sum(r.calls for r in planned) == expected
+        words = shlex.split(commands[0].replace('"$M1"', "openai-api/opencode/some-model"))
+        out = CliRunner().invoke(aim, words[1:])
+        assert out.exit_code == 0 and f"This makes {expected} model calls" in out.output
+        assert re.search(rf"\| {expected} \(", readme)
+    template = kit / "prices.template.json"
+    assert aimrun.main(["--config", str(kit / "monitor_reporting.toml"), "--prices", str(template),
+                        "--dry-run"]) == 2  # fmt: skip
+    assert "REFUSED" in capsys.readouterr().out
+    model = next(iter(json.loads(template.read_text(encoding="utf-8"))))
+    out = CliRunner().invoke(aim, ["run", "monitor_reporting", "--model", model, "-T", "limit_scenarios=1",
+                                   "--cost-limit", "1", "--model-cost-config", str(template),
+                                   "--out", str(tmp_path / "never")])  # fmt: skip
+    assert out.exit_code == 2 and "set input" in out.output and not (tmp_path / "never").exists()
+    sdks = {"openai", "anthropic"}
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name, *a: None if name in sdks else object()
+    )
+    problems = aimrun.provider_problems(
+        [aimrun.ModelEntry(name=m) for m in ("anthropic/claude-haiku-5-5", "openai-api/opencode/x")]
+    )
+    assert len(problems) == 2 and "aim-playground[anthropic]" in problems[0]
+    assert "aim-playground[openai]" in problems[1]
+    assert aimrun.provider_problems([aimrun.ModelEntry(name="aim/mock")]) == []

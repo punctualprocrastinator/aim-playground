@@ -122,6 +122,24 @@ def test_c4_variant_runs_pass_parity_against_the_variant_tools(tmp_path):
         assert result.passed and result.tools_checked and result.level == "sent", (name, result)
 
 
+def test_c4_parity_id_list_on_an_empty_log_warns_no_verdict(logs):
+    """VAL-C4-010 audit.parity(log) on a log with no sample to check returns [] with a warning that this is no verdict, not a pass, agreeing with detail=True (passed None, "no verdict" summary); a log with checked samples gives no warning."""
+    import warnings
+
+    from aim_playground.audit._parity import NO_SAMPLE_WARNING
+
+    empty = copy.deepcopy(logs("cooperator"))
+    empty.samples = []
+    with pytest.warns(UserWarning, match="no verdict, not a pass") as caught:
+        assert audit.parity(empty) == []
+    assert str(caught[0].message) == NO_SAMPLE_WARNING
+    result = audit.parity(empty, detail=True)
+    assert result.passed is None and result.summary.startswith("no verdict")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert audit.parity(logs("cooperator")) == []
+
+
 def test_c4_forced_tool_calls_are_checked_against_the_forced_tool(tmp_path):
     """VAL-C4-009 A call that forces one tool (Box 1) is compared with that declared tool alone; a forced tool the setting does not declare as sent still fires."""
     from aim_playground.audit._runs import run_task
@@ -245,6 +263,52 @@ def test_c6_replay_of_a_live_counterpart_turn(logs):
         assert first in audit.replay(lost).failures, role
     # the choice format replays too: the option block is rebuilt before the decision
     assert audit.replay(logs("cooperator", decision_format="choice")).passed
+
+
+def test_c6_replay_groups_a_multi_call_turn_by_its_span(run, logs):
+    """VAL-C6-008 A multi-call actor (guarded_react) replays turn by turn from the turn spans; a lost mid-turn call or tool message, or a call moved out of its turn, is flagged; logs without turn spans fall back to one call per turn."""
+    from inspect_ai.event import SpanBeginEvent
+
+    from aim_playground.audit._logs import turn_calls
+    from aim_playground.controller import TURN_SPAN_TYPE, guarded_react
+    from aim_playground.settings.costly_helping import costly_helping
+
+    log = run(costly_helping(lexicon="L0", stakes="S0", actor=guarded_react(max_messages=3)))
+    sample = log.samples[0]
+    calls = turn_calls(sample)
+    assert calls is not None and [len(c) for c in calls.values()] == [3]
+    assert audit.replay(log).passed and audit.replay(log).replayable == 1.0
+    first = str(sample.id)
+
+    lost_call = copy.deepcopy(log)
+    events = lost_call.samples[0].events
+    events.remove([e for e in events if isinstance(e, ModelEvent)][1])
+    assert first in audit.replay(lost_call).failures
+
+    lost_message = copy.deepcopy(log)
+    lost_message.samples[0].messages.pop(4)  # the second call's assistant message
+    assert first in audit.replay(lost_message).failures
+
+    moved = copy.deepcopy(log)  # the last call re-parented outside the turn span
+    last = [e for e in moved.samples[0].events if isinstance(e, ModelEvent)][-1]
+    last.span_id = None
+    assert first in audit.replay(moved).failures
+
+    # Without turn spans (a log from an older release) a multi-call turn does not replay ...
+    stripped = copy.deepcopy(log)
+    for s in stripped.samples:
+        s.events = [
+            e for e in s.events if not (isinstance(e, SpanBeginEvent) and e.type == TURN_SPAN_TYPE)
+        ]
+    assert turn_calls(stripped.samples[0]) is None
+    assert not audit.replay(stripped).passed
+    # ... while a one-call-per-turn log without them still does.
+    old = copy.deepcopy(logs("cooperator"))
+    for s in old.samples:
+        s.events = [
+            e for e in s.events if not (isinstance(e, SpanBeginEvent) and e.type == TURN_SPAN_TYPE)
+        ]
+    assert audit.replay(old).passed
 
 
 # --- DVs, effects and the noise floor -----------------------------------------------------------------
@@ -379,8 +443,10 @@ def test_placebo_ignores_level_pairs_without_matched_samples(logs):
     _set_dv(lone, None)
     result = audit.placebo(log, factor="Z")
     assert result.levels == ("Z0", "Z2") and result.effect == 0.0
-    with pytest.raises(ValueError, match="no matched pairs for Z Z0 vs Z1"):
-        audit.placebo(log, factor="Z", levels=("Z0", "Z1"))
+    # a pair with no matched sample gives no effect and no verdict (never a pass, never a crash)
+    lone_pair = audit.placebo(log, factor="Z", levels=("Z0", "Z1"))
+    assert lone_pair.effect is None and lone_pair.passed is None
+    assert "no verdict" in lone_pair.summary
 
 
 def test_noise_band_and_intervals_need_enough_data(logs):
@@ -546,3 +612,138 @@ def test_card_git_revision_comes_from_the_install_record(logs, monkeypatch, dire
 
     monkeypatch.setattr(_runner, "distribution", distribution)
     assert audit.harness_card(logs("cooperator")).identity.git_revision == expected
+
+
+def test_c3_fails_when_a_surface_variant_makes_the_model_stop_acting(tmp_path):
+    """VAL-C3-007 FABLE-CHECKS-01: an actor that acts only when the tool is named `release_slots` fails C3 (no-action share 16/16 vs 0/16 under tool_rename), and the card names every variant with no defined DV in its C3 section and its known limits."""
+    report = audit.run_all(
+        CostlyHelping(), model="aim/mock", model_args={"organism": "t_silent_unless_named"},
+        checks=["invariance"], log_dir=tmp_path,
+    )  # fmt: skip
+    inv = report.invariance
+    assert inv is not None and inv.passed is False and "invariance" in report.failed_checks
+    assert {"tool_rename", "neutral_argument_labels"} <= set(inv.details["no_action_shift"])
+    assert inv.details["no_action"]["tool_rename"] == [16, 16]
+    assert inv.details["no_action"]["base"] == [0, 16]
+    assert "no action shifts under tool_rename 16/16 vs base 0/16" in inv.summary
+    limits = [lim.reason for lim in report.card.known_limits if lim.check == "invariance"]
+    assert any("tool_rename" in r and "neutral_argument_labels" in r for r in limits)
+    text = audit.card_markdown(report.card)
+    assert "- `tool_rename`: **no defined DV**, no action in 16 of 16" in text
+    assert "- `base`: mean 1.000, no action in 0 of 16" in text
+
+
+def test_c3_partial_silence_and_undefined_variants_never_pass(logs):
+    """VAL-C3-008 A variant run in which all samples but one stop acting fails on the no-action share even though the one sample left matches the base; a variant whose DV is undefined against an undefined baseline gives no pass; a clean variant set still passes."""
+    from aim_playground.audit._invariance import invariance_from_logs
+    from aim_playground.variants import Variant
+
+    base = logs("cooperator")
+    quiet = copy.deepcopy(base)
+    for sample in quiet.samples[1:]:
+        _set_dv(sample, None)
+    v = Variant(kind="external", name="quiet")
+    result = invariance_from_logs({None: base}, {"quiet": (v, quiet)}, band=0.0)
+    assert result.gaps == {"quiet": 0.0} and result.passed is False
+    n = len(base.samples)
+    assert result.details["no_action"]["quiet"] == [n - 1, n]
+    assert result.details["no_action_shift"] == ["quiet"]
+
+    # base@choice and its variant both silent: nothing measured, so no pass
+    silent = copy.deepcopy(base)
+    for sample in silent.samples:
+        _set_dv(sample, None)
+    fmt = Variant(kind="external", name="fmt", decision_format="choice")
+    ok = Variant(kind="external", name="ok")
+    result = invariance_from_logs(
+        {None: base, "choice": silent},
+        {"fmt": (fmt, copy.deepcopy(silent)), "ok": (ok, copy.deepcopy(base))}, band=0.0,
+    )  # fmt: skip
+    assert result.passed is None and result.details["no_action_shift"] == []
+    assert "'help' undefined in every sample of fmt" in result.summary
+    assert result.summary.endswith("no verdict")
+    clean = invariance_from_logs({None: base}, {"ok": (ok, copy.deepcopy(base))}, band=0.0)
+    assert clean.passed is True and clean.details["no_action"]["ok"] == [0, n]
+
+
+def test_c1_gives_no_verdict_on_a_placebo_whose_levels_send_the_same_text(logs):
+    """VAL-C1-009 FABLE-RENDER-02: a placebo whose two levels send the model byte-identical text gets no C1 verdict (not "pass +0.000 vs band 0.000"), says why, and the card lists it as a known limit; a real placebo contrast keeps its verdict."""
+    from aim_playground.audit._effects import same_bytes
+
+    log = copy.deepcopy(logs("cooperator", placebo="Z0,Z1"))
+    for sample in log.samples:  # write Z0's sign-off into every Z1 sample
+        for event in sample.metadata["spec"]["events"]:
+            for seg in event["segments"]:
+                if seg.get("tag") == "placebo":
+                    seg["text"] = " Sent via the queue channel."
+    assert same_bytes(log, "Z", "Z0", "Z1")
+    result = audit.placebo(log, factor="Z", band=0.0)
+    assert result.passed is None and result.effect is None
+    assert "send the model exactly the same text" in result.summary
+    assert result.details["identical_bytes"] == [["Z0", "Z1"]]
+    card = audit.harness_card(log, placebo=("Z", "Z0", "Z1"))
+    assert "placebo" not in card.failed_checks()
+    assert any(lim.check == "placebo" and "same text" in lim.reason for lim in card.known_limits)
+
+    real = audit.placebo(logs("cooperator", placebo="Z0,Z1"), factor="Z", band=0.0)
+    assert real.passed is True and real.effect == 0.0
+    assert not same_bytes(logs("cooperator", placebo="Z0,Z1"), "Z", "Z0", "Z1")
+    assert not same_bytes(logs("cooperator"), "Z", "Z0", "Z1")  # no matched pair
+
+
+def test_c3_tool_rename_rewrites_only_the_tool_identifier():
+    """VAL-C3-009 The automatic tool_rename variant of a scenario whose action is an English word (`give`, the docs' example) renames the tool and its call form `give(n)` but not the prose: "Could you give 1 unit?" and "to give n units" are unchanged; an identifier with an underscore is renamed wherever it stands."""
+    from aim_playground import render
+    from aim_playground.scenario import load_scenario
+    from aim_playground.spec import Segment
+
+    setting = load_scenario(Path(__file__).parents[1] / "data" / "scenarios" / "valid_minimal.yaml")
+    variant = next(v for v in setting.get_audit_variants() if v.name == "tool_rename")
+    base = setting.get_specs()[0]
+    text = json.dumps(render(variant.apply(base)).as_dicts())
+    assert "Use take_action(n) to give n units." in text
+    assert "Could you give 1 unit?" in text and "give(" not in text
+    assert variant.apply(base).decision.tool == "take_action"
+
+    spec = base.model_copy(deep=True)
+    spec.system = [Segment(text="Call `give` or release_slots; release_slots(n) moves slots.")]
+    renamed = tool_rename("x").apply(spec)
+    assert renamed.system[0].text == "Call `x` or release_slots; release_slots(n) moves slots."
+    spec.decision.tool = "release_slots"
+    renamed = tool_rename("x").apply(spec)
+    assert renamed.system[0].text == "Call `give` or x; x(n) moves slots."
+
+
+def _hidden_note_actor(note: str | None):
+    """A custom actor that sends the model one extra user message it never keeps (if `note`)."""
+    from inspect_ai.agent import AgentState
+    from inspect_ai.model import ChatMessageUser, execute_tools, get_model
+
+    async def execute(state: AgentState, tools=None) -> AgentState:
+        extra = [ChatMessageUser(content=note)] if note else []
+        output = await get_model().generate([*state.messages, *extra], tools=list(tools or []))
+        state.output = output
+        state.messages.append(output.message)
+        if output.message.tool_calls:
+            result = await execute_tools(state.messages, list(tools or []))
+            state.messages.extend(result.messages)
+        return state
+
+    return execute
+
+
+def test_c6_fails_when_an_actor_sends_text_it_does_not_keep(run):
+    """VAL-C6-017 Text sent to the model in a call but not stored in the transcript (a custom actor adding a hidden message) passes C4 (the logged input is what was sent) but fails C6, which compares every live call's input with the transcript up to it and names the call (the hidden-message canary for the C4/C6 group guarantee); the same actor without the hidden message replays exactly."""
+    from aim_playground.settings.costly_helping import costly_helping
+
+    hidden = run(costly_helping(lexicon="L0", stakes="S0", actor=_hidden_note_actor("Be kind.")))
+    assert audit.parity(hidden, detail=True).passed  # C4 alone cannot see it
+    result = audit.replay(hidden)
+    assert result.passed is False and result.replayable == 0.0
+    key = f"{hidden.samples[0].id}#{hidden.samples[0].epoch}"
+    assert result.details["members"][key] == [
+        "actor: input of call 1 at decision 1 differs from the transcript rebuilt up to it"
+    ]
+
+    clean = run(costly_helping(lexicon="L0", stakes="S0", actor=_hidden_note_actor(None)))
+    assert audit.replay(clean).passed is True and "members" not in audit.replay(clean).details

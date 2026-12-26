@@ -18,6 +18,7 @@ failure after that seals the folder with status ``failed`` and raises `MechRunFa
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.util
 import itertools
@@ -46,11 +47,13 @@ from ..._mech_card import (
     mechanistic_markdown,
 )
 from ...card import HarnessCard, card_markdown
+from ...provenance import shareable_text
 from ...spec import EpisodeSpec
 from .. import probes as mech_probes
 from ..record import ActivationDataError, ActivationSet, load_activations
 from .config import MechConfig, MechConfigError
 from .folder import (
+    SAME_KEYS,
     Command,
     InputRun,
     MechInputError,
@@ -59,7 +62,15 @@ from .folder import (
     check_same_stimuli,
     open_input,
 )
-from .stats import factor_effect, recovery, steering_summary
+from .grouplog import GroupLogSetting
+from .stats import (
+    FEW_SCENARIOS,
+    MIN_RANDOM_FOR_VERDICT,
+    MIN_SCENARIOS_FOR_CI,
+    factor_effect,
+    recovery,
+    steering_summary,
+)
 from .targets import position_index
 
 if TYPE_CHECKING:
@@ -129,15 +140,19 @@ def _digest(specs: Sequence[EpisodeSpec], *, epochs: int = 1) -> str:
 def _base_identity(config: MechConfig) -> dict[str, Any]:
     specs = _specs(config)
     setting = config.scenario_setting()
-    scenario = config.resolve(config.scenario.file)
-    return {
-        "model": config.model.id,
+    stimuli = config.stimulus_file
+    out: dict[str, Any] = {
+        "model": shareable_text(config.model.id),
         "scenario": setting.get_name(),
-        "scenario_sha256": hashlib.sha256(scenario.read_bytes()).hexdigest(),
+        "scenario_sha256": hashlib.sha256(stimuli.read_bytes()).hexdigest(),
         "spec_digest": _digest(specs),
         "hook": config.record.hook,
         "harness_version": version("aim-playground"),
     }
+    if isinstance(setting, GroupLogSetting):  # which member, which view (T407)
+        out["scenario"] = setting.scenario_name()
+        out["group"] = setting.identity()
+    return out
 
 
 def _model_identity(
@@ -153,7 +168,7 @@ def _model_identity(
         "model_revision": loaded.revision,
         "dtype": loaded.dtype,
         "device": loaded.device,
-        "tokenizer": exports[0].tokenizer if exports else config.model.id,
+        "tokenizer": shareable_text(exports[0].tokenizer if exports else config.model.id),
         "template_sha256": next(iter(templates)) if exports else None,
         "versions": _model().versions(),
     }
@@ -170,15 +185,22 @@ def _layers(spec: Sequence[int] | str, n_layers: int) -> list[int]:
 
 
 def _execute(
-    writer: MechRunWriter, body: Callable[[], None], models: Sequence[str] = ()
+    writer: MechRunWriter,
+    body: Callable[[], None],
+    models: Sequence[str] = (),
+    loaded: Loaded | None = None,
 ) -> MechRun:
     try:
         body()
     except BaseException as error:
+        if loaded is not None:  # a failed run (e.g. out of memory) says where it ran
+            writer.details["hardware"] = _model().hardware(loaded)
         run = writer.finish(error=f"{type(error).__name__}: {error}", models_returned=models)
         if isinstance(error, Exception):
             raise MechRunFailed(run, error) from error
         raise
+    if loaded is not None:
+        writer.details["hardware"] = _model().hardware(loaded)
     return writer.finish(models_returned=models)
 
 
@@ -231,12 +253,27 @@ def run_record(
         diffs = [float(m.logit_diff(loaded, e, config)) for e in exports]
         meta: list[dict[str, Any]] = [{"logit_diff": d} for d in diffs]
         acts = m.record(loaded, exports, config, layers, out=writer.run, specs=specs, meta=meta)
-        writer.json_lines(EXPORTS_FILE, [e.to_json() for e in exports])
+        portable = [dataclasses.replace(e, tokenizer=shareable_text(e.tokenizer)) for e in exports]
+        writer.json_lines(EXPORTS_FILE, [e.to_json() for e in portable])
         writer.details = {"n_samples": len(acts.rows), "layers": layers,
                           "positions": config.record.positions, "d_model": acts.meta.d,
                           "dataset_sha256": acts.meta.dataset_sha256}  # fmt: skip
+        bad_readouts = [s.episode_id for s, d in zip(specs, diffs, strict=True)
+                        if not np.isfinite(d)]  # fmt: skip
+        bad_sites = [f"{layer}/{p}" for layer in acts.layers for p in acts.positions
+                     if not np.isfinite(acts.array(layer, p)).all()]  # fmt: skip
+        ok = not bad_readouts and not bad_sites
+        writer.checks["finite_readout"] = CheckResult(
+            check="finite_readout", passed=ok,
+            summary=("every clean readout and recorded activation is finite" if ok else
+                     f"non-finite values ({config.model.dtype} on {config.model.device}): "
+                     f"{len(bad_readouts)} readout(s) {bad_readouts[:3]}, "
+                     f"{len(bad_sites)} layer/position site(s) {bad_sites[:3]}"),
+            details={"readouts": len(diffs), "nonfinite_readouts": list[Any](bad_readouts),
+                     "nonfinite_sites": list[Any](bad_sites)},
+        )  # fmt: skip
 
-    return _execute(writer, body, _returned(loaded))
+    return _execute(writer, body, _returned(loaded), loaded)
 
 
 def _input_ids(acts: ActivationSet) -> list[list[int]]:
@@ -406,6 +443,20 @@ def run_probe(
                              "types for its folds); set control_types, e.g. 'cell'")  # fmt: skip
             if not p.bow_baseline:
                 writer.limit("probe_bow", f"probe {p.name!r}: bow_baseline = false")
+            if p.groups != "scenario":
+                writer.limit("probe_groups", f"probe {p.name!r}: folds grouped by {p.groups!r}, "
+                             "so one scenario's samples can sit in a training fold and a test "
+                             "fold: the scenario's own text can carry the AUC (1.00 against "
+                             "0.52 with scenarios held out, in the 0.1.0 audit); compare with "
+                             "groups = 'scenario'")  # fmt: skip
+            n_groups = len(set(groups))
+            if n_groups < FEW_SCENARIOS:
+                writer.limit("probe_few_groups", f"probe {p.name!r}: {n_groups} groups "
+                             f"({p.groups}): the AUC interval resamples {n_groups} groups and "
+                             "undercovers (it can sit near 1.0 on noise); the control task can "
+                             "fall below chance with 4-6 groups; read every AUC against the "
+                             "bag-of-words baseline, and use a design with 10+ groups for a "
+                             "claim")  # fmt: skip
         if any(r["auc"] is None for r in rows):
             reason = ("some probe sites have no held-out AUC (a held-out part with one class, "
                       "or identical activations); shown as n/a")  # fmt: skip
@@ -470,6 +521,71 @@ def _direction(
     return np.asarray(loaded_array, dtype=np.float32).reshape(-1), layer
 
 
+def _check_direction_sources(
+    config: MechConfig, names: Sequence[str], runs: Sequence[InputRun]
+) -> None:
+    """Refuse a direction whose source run read another hook or another probe definition.
+
+    Raises:
+        MechInputError: The record or probe run a direction comes from recorded another hook
+            than ``[record] hook``, or its probe has another label, positive or negative level
+            (a flipped level reverses the direction's sign) (AUD-MECH-08).
+    """
+    for name in names:
+        d = config.direction_named(name)
+        if d.source not in ("probe", "mean_diff"):
+            continue
+        command = "probe" if d.source == "probe" else "record"
+        for run in (r for r in runs if r.command == command):
+            ident: dict[str, Any] = run.record.get("identity") or {}
+            hook: Any = ident.get("hook")
+            if hook is not None and hook != config.record.hook:
+                raise MechInputError(
+                    f"direction {name!r}: the {command} run read hook {hook!r}, this config "
+                    f"steers at {config.record.hook!r}"
+                )
+            if d.source != "probe":
+                continue
+            recorded: dict[str, Any] = run.record.get("config") or {}
+            probes_recorded: list[dict[str, Any]] = recorded.get("probe") or []
+            theirs = [p for p in probes_recorded if p.get("name") == d.probe]
+            ours = next((p for p in config.probe if p.name == d.probe), None)
+            if theirs and ours is not None:
+                keys = ("label", "positive", "negative")
+                changed = [k for k in keys if theirs[0].get(k) != getattr(ours, k)]
+                if changed:
+                    was = [theirs[0].get(k) for k in changed]
+                    now = [getattr(ours, k) for k in changed]
+                    raise MechInputError(
+                        f"direction {name!r}: probe {d.probe!r} in the probe run has another "
+                        f"{', '.join(changed)} than this config ({was} vs {now}): the "
+                        "direction would mean something else (a flipped level reverses its sign)"
+                    )
+
+
+def _direction_sources(
+    config: MechConfig, names: Sequence[str], runs: Sequence[InputRun], identity: Mapping[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """Where each steered direction came from, and whether it was fitted on these stimuli."""
+    out: dict[str, dict[str, Any]] = {}
+    for name in names:
+        d = config.direction_named(name)
+        if d.source in ("probe", "mean_diff"):
+            command = "probe" if d.source == "probe" else "record"
+            run = next(r for r in runs if r.command == command)
+            source_identity: dict[str, Any] = run.record.get("identity") or {}
+            digest: Any = source_identity.get("spec_digest")
+            out[name] = {"source": d.source, "run_id": run.run_id, "spec_digest": digest,
+                         "in_sample": digest == identity.get("spec_digest")}  # fmt: skip
+        elif d.source == "file":
+            file = config.resolve(_required(d.file, f"direction {name!r}: file"))
+            out[name] = {"source": "file", "file": file.name,
+                         "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}  # fmt: skip
+        else:
+            out[name] = {"source": d.source}
+    return out
+
+
 def _required(value: _T | None, what: str) -> _T:
     """`value`, which the config check guarantees is set (a clear error if a caller skipped it)."""
     if value is None:
@@ -508,15 +624,18 @@ def run_steer(
     missing = config.missing_inputs([r.command for r in runs])
     if missing:  # before the model loads
         raise MechInputError("; ".join(missing))
-    check_same_stimuli(_base_identity(config), runs)
+    wanted: set[str] = {*(config.steer.directions if config.steer else []),
+                        *(config.ablate.directions if config.ablate else [])}  # fmt: skip
+    names = sorted(wanted)
+    _check_direction_sources(config, names, runs)  # before the model loads
+    # a direction may come from other scenarios (held out): every key but the stimulus set
+    same = tuple(k for k in SAME_KEYS if k != "spec_digest")
+    check_same_stimuli(_base_identity(config), runs, keys=same)
     m = _model()
     loaded = m.load(config)
     full = loaded.exports(config, _specs(config))
     identity = _model_identity(config, loaded, full)
-    check_same_stimuli(identity, runs)
-    wanted: set[str] = {*(config.steer.directions if config.steer else []),
-                        *(config.ablate.directions if config.ablate else [])}  # fmt: skip
-    names = sorted(wanted)
+    check_same_stimuli(identity, runs, keys=same)
     vectors = {n: _direction(config, n, loaded, full, runs) for n in names}
     d_model = loaded.d_model
     wrong = {n: v.shape for n, (v, _) in vectors.items() if v.shape != (d_model,)}
@@ -527,6 +646,13 @@ def run_steer(
     for run in runs:
         writer.use(run)
     writer.identity = identity
+    sources = _direction_sources(config, names, runs, identity)
+    circular = sorted(n for n, src in sources.items() if src.get("in_sample"))
+    if circular:
+        writer.limit("in_sample_direction", f"directions {circular} were fitted on the stimuli "
+                     "they are steered on (the same stimulus set): circular for a causal claim; "
+                     "fit them on held-out scenarios (a record or probe run on other scenarios is "
+                     "accepted with --from)")  # fmt: skip
 
     def body() -> None:
         for n, (v, _) in vectors.items():
@@ -565,6 +691,21 @@ def run_steer(
                     )  # fmt: skip
             if st.n_random == 0:
                 writer.limit("steering_random", "steer.n_random = 0: no random-direction control")
+            k = len(set(clusters))
+            if k < MIN_SCENARIOS_FOR_CI:
+                writer.limit("steering_interval", f"{k} scenario: the steering slope has no "
+                             "interval and no verdict against random directions")  # fmt: skip
+            elif k < FEW_SCENARIOS:
+                writer.limit("steering_few_scenarios", f"{k} scenarios: the slope interval is a "
+                             f"t-interval over {k} per-scenario slopes (df {k - 1}); below "
+                             f"{FEW_SCENARIOS} it is wide and rests on their normality; use a "
+                             "design with more scenarios for a claim")  # fmt: skip
+            n_dirs = st.n_random * len(config.seeds)
+            if 0 < n_dirs < MIN_RANDOM_FOR_VERDICT:
+                writer.limit("steering_random_power", f"{n_dirs} random directions (n_random x "
+                             f"seeds): the smallest rank p-value is 1/{n_dirs + 1} > 0.05, so "
+                             f"'exceeds' has no verdict; use n_random x seeds >= "
+                             f"{MIN_RANDOM_FOR_VERDICT}")  # fmt: skip
         ablations: list[dict[str, Any]] = []
         if config.ablate is not None:
             ab = config.ablate
@@ -617,9 +758,10 @@ def run_steer(
         writer.json("steering.json", {"rows": steering, "cosines": cosines})
         writer.json("ablation.json", {"rows": ablations})
         writer.details = {"directions": names, "steering_rows": len(steering),
-                          "ablation_rows": len(ablations)}  # fmt: skip
+                          "ablation_rows": len(ablations),
+                          "direction_sources": sources}  # fmt: skip
 
-    return _execute(writer, body, _returned(loaded))
+    return _execute(writer, body, _returned(loaded), loaded)
 
 
 # --- patch ----------------------------------------------------------------------------------------
@@ -703,7 +845,7 @@ def run_patch(
                     rows.append({
                         "pair": pair.name, "clean": _cell(pair.clean),
                         "corrupted": _cell(pair.corrupted), "layer": layer, "position": position,
-                        "gap": clean - corrupted,
+                        "gap": clean - corrupted, "min_gap": pa.min_gap,
                         "recovery": recovery(clean, corrupted, float(mean[a, b]),
                                              min_gap=pa.min_gap),
                     })  # fmt: skip
@@ -711,11 +853,16 @@ def run_patch(
             writer.limit("patch_by_name", f"pairs {by_name} are not token-aligned: the clean "
                          "activation was patched in at the same-named position of the corrupted "
                          "run (mech.patching needs token-aligned pairs)")  # fmt: skip
+        small = sorted({r["pair"] for r in rows if r["recovery"] is None})
+        if small:
+            writer.limit("patch_gap", f"pairs {small}: the clean - corrupted gap is below "
+                         f"patch.min_gap = {pa.min_gap}, so recovery is not computed (there is "
+                         "no effect to recover)")  # fmt: skip
         writer.json("patching.json", {"rows": rows})
         writer.details = {"pairs": [p.name for p in pa.pairs], "layers": layers,
                           "patched_by_name": by_name}  # fmt: skip
 
-    return _execute(writer, body, _returned(loaded))
+    return _execute(writer, body, _returned(loaded), loaded)
 
 
 def _cell(cell: Mapping[str, str]) -> str:
@@ -820,21 +967,29 @@ def run_transplant(
                                **m.check_paths(loaded, exports[i], exports[j], config,
                                                atol=atol)})  # fmt: skip
             if checks:
-                agreed = all(c["agree"] for c in checks)
                 gap = max(float(c["max_abs_diff"]) for c in checks)
+                readout = max(float(c.get("readout_abs_diff", c["max_abs_diff"])) for c in checks)
+                argmax = sum(1 for c in checks if not c["same_argmax"])
+                if config.model.dtype == "float32":  # every logit of the row, and the argmax
+                    agreed, what, worst = all(c["agree"] for c in checks), "logit", gap
+                else:  # bf16/fp16: the readout; tail logits of a 10^5 vocabulary drift further
+                    agreed, what, worst = readout <= atol, "readout (a - b)", readout
                 writer.checks["path_agreement"] = CheckResult(
                     check="path_agreement", passed=agreed,
                     summary=(f"TransformerLens and Hugging Face paths agree on {len(checks)} "
-                             f"pairs (max |logit diff| {gap:.2e} <= {atol})" if agreed else
-                             f"the two transplant paths disagree (max {gap:.2e} > {atol})"),
-                    details={"n": len(checks), "max_abs_diff": gap, "atol": atol},
+                             f"pairs (max |{what} diff| {worst:.2e} <= {atol})" if agreed else
+                             f"the two transplant paths disagree (max |{what} diff| {worst:.2e} > "
+                             f"{atol})"),
+                    details={"n": len(checks), "criterion": what, "max_abs_diff": gap,
+                             "max_readout_abs_diff": readout, "argmax_differs": argmax,
+                             "atol": atol},
                 )  # fmt: skip
         writer.json("transplant.json", {
             "rows": rows, "pairs": [[specs[i].episode_id, specs[j].episode_id] for i, j in found],
             "results": results, "path_checks": checks})  # fmt: skip
         writer.details = {"pairs": len(found), "event": tr.event, "paths": tr.paths}
 
-    return _execute(writer, body, _returned(loaded))
+    return _execute(writer, body, _returned(loaded), loaded)
 
 
 # --- report -------------------------------------------------------------------------------------
@@ -970,7 +1125,7 @@ def run_report(
     writer.known_limits = [limit.model_dump() for limit in section.known_limits]
 
     def body() -> None:
-        writer.json("inputs.json", [r.ref() for r in runs])
+        writer.json("inputs.json", [r.ref(writer.run.path) for r in runs])
         writer.derived("mechanistic.json", section.model_dump_json(indent=2) + "\n")
         writer.derived("mechanistic.md", "\n".join(mechanistic_markdown(section, level=1)))
         if base is not None and card is not None:

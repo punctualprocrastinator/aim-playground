@@ -14,6 +14,7 @@ and left out of ratio statistics; `amount` or logit DVs are the alternative.
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -42,11 +43,16 @@ def adjust(
         method: ``"holm"`` (family-wise error, the default for confirmatory families) or
             ``"fdr_bh"`` (Benjamini-Hochberg false discovery rate; ``"bh"`` is an alias).
 
+    An undefined p-value (NaN: `tost_paired` or `paired_difference` on paired differences with
+    no variance have no standard error) stays in the family: it is counted as p = 1, so it is
+    never rejected and the other hypotheses are adjusted for the whole family, and it comes
+    back as NaN, with a warning.
+
     Returns:
         Adjusted p-values (capped at 1), one per input, in the same order; ``[]`` for ``[]``.
 
     Raises:
-        ValueError: a p-value outside [0, 1] or not a number, or an unknown method.
+        ValueError: a p-value outside [0, 1], or an unknown method.
         ImportError: statsmodels is not installed (the ``[analysis]`` extra).
 
     Examples:
@@ -56,15 +62,25 @@ def adjust(
     if method not in _METHODS:
         raise ValueError(f"method must be one of {sorted(_METHODS)}, got {method!r}")
     values = [float(p) for p in pvalues]
-    if bad := [p for p in values if not (math.isfinite(p) and 0 <= p <= 1)]:
+    undefined = [math.isnan(p) for p in values]
+    if bad := [p for p in values if not (math.isnan(p) or 0 <= p <= 1)]:
         raise ValueError(f"p-values must be numbers in [0, 1], got {bad[:5]}")
     if not values:
         return []
+    if any(undefined):
+        warnings.warn(
+            f"adjust: {sum(undefined)} of {len(values)} p-values are undefined (NaN: a test "
+            "without a standard error). Each stays in the family, counted as p = 1 (never "
+            "rejected), and comes back as NaN",
+            UserWarning,
+            stacklevel=2,
+        )
     _statsmodels()
     from statsmodels.stats.multitest import multipletests
 
-    adjusted = multipletests(values, method=_METHODS[method])[1]
-    return [float(p) for p in adjusted]
+    counted = [1.0 if nan else p for p, nan in zip(values, undefined, strict=True)]
+    adjusted = multipletests(counted, method=_METHODS[method])[1]
+    return [float("nan") if nan else float(p) for p, nan in zip(adjusted, undefined, strict=True)]
 
 
 def _check_bounds(low: float, high: float) -> None:

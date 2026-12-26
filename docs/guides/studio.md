@@ -11,7 +11,8 @@ and local models.
 <figure markdown>
   ![Studio's home screen: the lockup, three actions and the recent runs with their check verdicts](../assets/studio/home-light.png){ .shot .only-light }
   ![Studio's home screen in the dark theme](../assets/studio/home-dark.png){ .shot .only-dark }
-  <figcaption>Home: recent runs under your runs folder, with their check verdicts.</figcaption>
+  <figcaption>Home: recent runs under your runs folder, with their check verdicts. A pass names any
+  check that ran without a verdict (for example the noise floor of a two-epoch run).</figcaption>
 </figure>
 
 ## Install and start
@@ -34,7 +35,8 @@ Stop with Ctrl-C.
 ```
 
 The link carries a key that is new each time Studio starts. Keep the terminal open while you work.
-Press Ctrl-C there to stop Studio.
+Press Ctrl-C there to stop Studio. A run still going is stopped as with **Stop** and recorded as
+stopped, and Studio exits within seconds even while a tab follows the run.
 
 | Option | What it does |
 |---|---|
@@ -66,6 +68,16 @@ scenario or decision format to compare.
 - **Local models** are the models in your Hugging Face cache, with their size on disk. Studio also
   shows the device it found (CUDA GPU, Apple MPS or CPU) and the memory of the machine. Running a
   local model needs the `[mech]` extra (torch).
+- **Your models** (Add model) takes any model Inspect can run: OpenAI, Anthropic, Google, an
+  OpenAI-compatible gateway (service name and base URL), a local Hugging Face model, the mock, or any
+  other Inspect provider by its full model id. Give the API key, or the name of an environment
+  variable that holds it, and optionally the prices (US dollars per million tokens; needed when
+  Inspect does not know the model, so that the cost cap can be enforced). The key is held in
+  Studio's memory until it stops. It is never written to disk, run folders, logs, cards, receipts or
+  the browser, and never shown again (at most its last four characters). It reaches the run through
+  the environment variable the provider reads (`OPENAI_API_KEY`, `<SERVICE>_API_KEY` for a gateway),
+  never through model arguments, which Inspect writes into the log. Added models are offered on the
+  Run screen. If the provider's package is not installed, Studio says which extra to install.
 - **API providers** list each provider and whether its key is *present* or *absent*, and where the
   key came from: an environment variable or the operating system's keyring. Studio never shows a
   key, never writes it into run folders, logs or its settings file, and never sends it to the
@@ -86,8 +98,16 @@ prompt and the output length you set in Settings. Prices come from your prices f
 else from Inspect's model data. The estimate is labelled rough because real costs depend on the
 model's tokenizer and how long it answers.
 
-Paid models need a **cost cap** in US dollars. Inspect stops the run when the cap is reached. A run
-without a cap needs a deliberate tick.
+Paid models need a **cost cap** in US dollars, and a price Inspect can apply (from Inspect's model
+data, the prices you gave in Add model, or your prices file). The cap covers the whole run: `aim run`
+checks every call's worst case against it before sending the call. That worst case needs a bound on
+each call's output, so for a model whose output limit Inspect does not know (most gateways) set
+**Max tokens per call** on Run, or for the model in Add model (`aim run --max-tokens`). With a cap,
+**Plan and estimate** shows `aim run`'s worst case: every planned call at its bound. Studio does not
+start a paid run without a cap, a price and a bound. Local Hugging Face models run on your
+machine and need no cap. When a capped run mixes one with a paid model (say an `hf/` main model and a
+paid member role), Studio gives `aim run` a zero price for the local model, as `aim run` wants a price
+for every model of a capped run that is not `aim/`.
 
 **Start run** runs `aim run` in its own process, exactly as if you had typed it. The run folder is
 identical to one made in a terminal, with the same provenance and receipts. Progress and the output
@@ -101,11 +121,19 @@ half-written. One run goes at a time.
 
 - **Harness card**: identity, design, receipt, every check with its verdict (always an icon and a
   word, never colour alone), and the effects with their 95% intervals beside the run's own noise
-  band. Download the card as Markdown, exactly as `aim card` writes it. See
-  [Reading a harness card](harness-card.md).
-- **Compare models**: two to six runs side by side, check by check and effect by effect. Model A
-  is drawn as a filled disc ●, model B as a hollow ring ○.
-- **Transcripts**: the conversations from the run's raw logs, with tool calls, factors and scores.
+  band. The numbers are the card's own: the run date in UTC as the card records it, the receipt's
+  head and count, all six ledger counts. Download the card as Markdown, exactly as `aim card`
+  writes it. See [Reading a harness card](harness-card.md).
+- **Compare models**: two to six runs side by side, check by check in the card's order and effect
+  by effect. Model A is drawn as a filled disc ●, model B as a hollow ring ○.
+- **Transcripts**: the conversations from the run's raw logs, with tool calls, factors and scores;
+  each entry shows its scores before you open it.
+- **Group** (group runs only): the members, who ran each live member (with its organism or other model
+  arguments), the schedule with private turns marked, and the other members' DVs. Show "What X saw" to read
+  one member's episode turn by turn, as the harness rebuilds it: its system prompt, exactly what it read before
+  its first turn, each turn it saw with the text it was given, and at its own turns its tool calls and their
+  results (members see their own calls; the others saw only the turn's text, or "[X acted]"). Those DVs are
+  descriptive: the checks on the harness card are about the focal member, the model under test.
 - **Verify**: what `aim verify` reports. Is the run folder intact since it was sealed?
 
 ![The Results screen with a harness card](../assets/studio/results-light.png){ .shot .only-light }
@@ -166,10 +194,17 @@ Studio listens only on `127.0.0.1`, so other computers cannot reach it. Web page
 same browser could still try to reach that port. Studio refuses them:
 
 - **A session key.** Every request needs the key from the printed link. The link's key becomes a
-  `SameSite=Strict`, `HttpOnly` cookie. Anything that changes something (saving, starting a run,
-  storing a key) also needs the key in a request header, which another web page cannot send.
-- **Host check.** Requests must name `127.0.0.1`, `localhost` or `[::1]` and Studio's port. This
-  stops DNS rebinding, where another site's name is pointed at your computer.
+  `SameSite=Strict`, `HttpOnly` cookie with a name and value of this session's own (not the key
+  itself), so two Studios on one computer keep their own sign-ins. Anything that changes something
+  (saving, starting a run, storing a key) also needs the key in a request header, which another web
+  page cannot send.
+- **Host check.** Requests must name `127.0.0.1`, `localhost`, `[::1]` or the address in the printed
+  link, and Studio's port. This stops DNS rebinding, where another site's name is pointed at your
+  computer.
+- **Run folders only.** Studio shows only files a run folder holds itself: a symlink inside one
+  (from an unpacked archive, say) is not followed.
+- **No keys in model arguments.** A model argument named like a credential (`api_key`,
+  `access_key`, `hf_token`, ...) is refused: keys go in Models, never on a command line.
 - **Origin check.** Requests from another site's pages are refused.
 - A strict Content-Security-Policy: no scripts from anywhere else, no framing.
 

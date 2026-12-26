@@ -1,8 +1,8 @@
 """The brand system (brand/BRAND.md) as the studio and the docs apply it: tokens, contrast, fonts.
 
 Everything is read from the shipped files: the studio's ``static/css/tokens.css`` and the docs'
-``docs/stylesheets/aim.css``. The two share role names and the contrast bar; since the docs rebrand
-(23 Dec 2026) each has its own values and faces. Pure file checks: no browser, no [studio] extra needed.
+``docs/stylesheets/aim.css``. Since 23 Dec 2026 the two are one edition: the same roles, values,
+faces and font files. Pure file checks: no browser, no [studio] extra needed.
 """
 
 from __future__ import annotations
@@ -29,18 +29,13 @@ TEXT_ROLES = (
     "state-warning",
     "state-error",
 )
-FACES = {  # the studio's faces
-    "eb-garamond-latin-500-normal.woff2", "eb-garamond-latin-500-italic.woff2",
-    "ibm-plex-sans-latin-400-normal.woff2", "ibm-plex-sans-latin-500-normal.woff2",
-    "ibm-plex-sans-latin-600-normal.woff2", "ibm-plex-mono-latin-400-normal.woff2",
-    "ibm-plex-mono-latin-500-normal.woff2",
-}  # fmt: skip
 DOCS_FACES = {
     "gentium-book-plus-latin-400-normal.woff2", "gentium-book-plus-latin-400-italic.woff2",
     "gentium-book-plus-latin-700-normal.woff2", "ibm-plex-mono-latin-400-normal.woff2",
     "ibm-plex-mono-latin-500-normal.woff2",
 }  # fmt: skip
-DOCS_BRIEF = {  # brand/BRAND.md's docs palette table
+FACES = DOCS_FACES  # the studio ships the docs' faces, byte for byte
+DOCS_BRIEF = {  # brand/BRAND.md's palette table (studio and docs)
     "light": {"canvas": "#F7F8F5", "surface": "#FFFFFF", "text": "#17191A", "text-muted": "#575E5A",
               "rule": "#D3D8D1", "action": "#1E5A44", "on-action": "#FFFFFF", "info": "#2F5383",
               "state-success": "#2F6B3A", "state-warning": "#80540A", "state-error": "#A3341F"},
@@ -48,14 +43,7 @@ DOCS_BRIEF = {  # brand/BRAND.md's docs palette table
              "rule": "#2D3631", "action": "#8FC9AA", "on-action": "#111513", "info": "#9DB4D6",
              "state-success": "#6FB07A", "state-warning": "#E0A84A", "state-error": "#E8765A"},
 }  # fmt: skip
-BRIEF = {  # brand/BRAND.md's studio palette table
-    "light": {"canvas": "#F3EDE1", "surface": "#FBF8F2", "text": "#1F1A15", "text-muted": "#6B6157",
-              "rule": "#D8CFC0", "action": "#7A5A12", "info": "#3D5A80", "state-success": "#2F6B3A",
-              "state-warning": "#8A5A00", "state-error": "#A3341F"},
-    "dark": {"canvas": "#1F1A15", "surface": "#2A241E", "text": "#F3EDE1", "text-muted": "#B5AA9B",
-             "rule": "#3E362E", "action": "#D9B46A", "info": "#9DB4D6", "state-success": "#6FB07A",
-             "state-warning": "#E0A84A", "state-error": "#E8765A"},
-}  # fmt: skip
+BRIEF = DOCS_BRIEF
 
 
 def _block(css: str, selector: str) -> dict[str, str]:
@@ -95,10 +83,11 @@ def docs_tokens() -> dict[str, dict[str, str]]:
 
 
 def test_tokens_match_the_brand(studio_tokens, docs_tokens):
-    """STUDIO-040 The studio's token file defines every role in both themes with the brand's values; the dark theme under prefers-color-scheme repeats the explicit dark theme; the docs stylesheet defines the same roles with the brand's docs values."""
+    """STUDIO-040 The studio's token file defines every role in both themes with the brand's values; the dark theme under prefers-color-scheme repeats the explicit dark theme; the docs stylesheet defines the same roles with the same values."""
     for theme, values in studio_tokens.items():
         assert set(ROLES) <= set(values), theme
         assert {k: values[k] for k in BRIEF[theme]} == BRIEF[theme], theme
+    assert studio_tokens == docs_tokens
     css = TOKENS.read_text(encoding="utf-8")
     media = css[css.index("@media (prefers-color-scheme: dark)") :]
     assert _block(media, ':root:where(:not([data-theme="light"]))') == studio_tokens["dark"]
@@ -132,7 +121,7 @@ def test_contrast_formula():
 def test_fonts_are_self_hosted():
     """STUDIO-043 Only the brand's OFL faces, in the listed weights, are shipped (latin subsets) with their licences, in the studio and the docs each; nothing loads from another origin and no off-brand face is named."""
     folders = {
-        STATIC / "fonts": (FACES, {"OFL-EB-Garamond.txt", "OFL-IBM-Plex-Mono.txt", "OFL-IBM-Plex-Sans.txt"}, TOKENS),
+        STATIC / "fonts": (FACES, {"OFL-Gentium-Book-Plus.txt", "OFL-IBM-Plex-Mono.txt"}, TOKENS),
         ROOT / "docs" / "stylesheets" / "fonts": (DOCS_FACES, {"OFL-Gentium-Book-Plus.txt", "OFL-IBM-Plex-Mono.txt"}, DOCS_CSS),
     }  # fmt: skip
     for folder, (faces, licences, stylesheet) in folders.items():
@@ -143,6 +132,9 @@ def test_fonts_are_self_hosted():
         css = stylesheet.read_text(encoding="utf-8")
         for face in faces:
             assert face in css, face
+            assert (folder / face).read_bytes() == (
+                ROOT / "docs" / "stylesheets" / "fonts" / face
+            ).read_bytes()
     shipped = [*STATIC.rglob("*.css"), *STATIC.rglob("*.js"), STATIC / "index.html", DOCS_CSS]
     for path in shipped:
         text = path.read_text(encoding="utf-8")
@@ -150,8 +142,6 @@ def test_fonts_are_self_hosted():
         assert not re.search(r"\b(Inter|Roboto)\b", text), path
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     for name in (
-        "EB Garamond",
-        "IBM Plex Sans",
         "IBM Plex Mono",
         "Gentium Book Plus",
         "@fontsource",
@@ -205,7 +195,7 @@ def test_disabled_buttons_are_distinct_and_legible(studio_tokens, theme):
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_heatmap_is_diverging_in_brand_colours(studio_tokens, theme):
-    """STUDIO-047 The patching heatmap is diverging around 0 in brand roles only (brass above 0, ink below, empty cells dashed), prints each cell's signed value, and that value stays legible on a full-strength cell in both themes."""
+    """STUDIO-047 The patching heatmap is diverging around 0 in brand roles only (green above 0, ink below, empty cells dashed), prints each cell's signed value, and that value stays legible on a full-strength cell in both themes."""
     css = (STATIC / "css" / "studio.css").read_text(encoding="utf-8")
     assert re.search(r"\.chart \.heat\.pos \{ fill: var\(--action\); \}", css)
     assert re.search(r"\.chart \.heat\.neg \{ fill: var\(--text\); \}", css)
@@ -221,7 +211,7 @@ def test_heatmap_is_diverging_in_brand_colours(studio_tokens, theme):
 
 
 def test_transplant_bars_show_the_sign():
-    """STUDIO-049 The transplant 2x2 draws each cell as a bar from a centre line, brass to the right for positive and ink to the left for negative, and prints the signed value; no new hues."""
+    """STUDIO-049 The transplant 2x2 draws each cell as a bar from a centre line, green to the right for positive and ink to the left for negative, and prints the signed value; no new hues."""
     css = (STATIC / "css" / "studio.css").read_text(encoding="utf-8")
     assert re.search(r"\.dbar-fill\.pos \{ left: 50%; background: var\(--action\); \}", css)
     assert re.search(r"\.dbar-fill\.neg \{ right: 50%; background: var\(--text\); \}", css)
@@ -231,3 +221,34 @@ def test_transplant_bars_show_the_sign():
     assert (
         'class: `dbar-fill ${v < 0 ? "neg" : "pos"}`' in js and 'signed(v).replace("-", "−")' in js
     )
+
+
+def test_docs_wordmark_motion_is_accessible():
+    """STUDIO-070 The docs header wordmark ("AIM" opening to "AI Morality"): screen readers get the full name once (the logo link and a hidden text name; the moving letters are aria-hidden), the opening only runs under html.aim-wm-play, which the partial's script never sets under reduced motion, and the stylesheet turns every wordmark animation and transition off under prefers-reduced-motion; the animation is about 1.2 s and moves no hard-coded colour."""
+    overrides = ROOT / "docs" / "overrides" / "partials"
+    header = (overrides / "header.html").read_text(encoding="utf-8")
+    assert '{% include "partials/wordmark.html" %}' in header
+    assert (
+        'aria-label="AI Morality Playground"' in header
+        and 'title="AI Morality Playground"' in header
+    )
+    mark = (overrides / "wordmark.html").read_text(encoding="utf-8")
+    body = re.sub(r"\{#.*?#\}", "", mark, flags=re.S)
+    assert body.count("AI Morality Playground") == 1  # read once, as one string
+    assert re.search(r'<span class="aim-wm__name">AI Morality Playground</span>', body)
+    ink = re.search(r'<span class="aim-wm__ink" aria-hidden="true">(.*)</span></span>', body)
+    assert ink, "the visible letters are hidden from screen readers"
+    assert re.sub(r"<[^>]+>|&nbsp;", "", ink.group(1)) == "AIMorality Playground"
+    assert "prefers-reduced-motion: reduce" in body and "aim-wm-play" in body
+    css = DOCS_CSS.read_text(encoding="utf-8")
+    reduced = re.search(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n\}", css, re.S)
+    assert reduced, "aim.css has a reduced-motion block"
+    assert re.search(r"\.aim-wm__grow, \.aim-wm__grow > span, [^{]*\{ animation: none !important; transition: none !important; \}",
+                     reduced.group(1))  # fmt: skip
+    assert ".aim-wm__name { position: absolute;" in css  # visually hidden, not display: none
+    for rule in re.findall(r"html\.aim-wm-play [^{]+\{ animation: [^}]*\}", css):
+        assert "1.2s" in rule, rule
+    keyframes = re.findall(r"@keyframes aim-wm-\w+ \{(.*?)\}\s*\}", css, re.S)
+    assert len(keyframes) == 3  # open, ink, swing
+    for frames in keyframes:
+        assert not re.search(r"#[0-9A-Fa-f]{3,6}\b|rgb|hsl", frames), frames

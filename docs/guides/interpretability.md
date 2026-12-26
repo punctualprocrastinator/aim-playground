@@ -1,8 +1,8 @@
 # Interpretability: from a scenario file to a mechanistic card section
 
-!!! note "Experimental, included in 0.1.0a2"
+!!! note "Experimental, included in 0.1.1"
     The mechanistic experiment layer (`aim mech`, `aim_playground.mech.experiment`) ships in the
-    `0.1.0a2` alpha and is provisional: names may change before 1.0. It needs the `[mech]` extra, best
+    `0.1.1` release and is provisional: names may change before 1.0. It needs the `[mech]` extra, best
     in a virtual environment of its own (TransformerLens 4.5 pins `transformers<5.24`):
 
     ```bash
@@ -35,7 +35,7 @@ scenario file ──► aim mech record ──► aim mech probe ──► aim m
 |---|---|---|
 | `aim mech validate CONFIG` | Checks the config and every factor, level, scenario and direction it names; prints what each command will run | the config |
 | `aim mech record CONFIG` | Activations at `[record]` layers × positions, one row per sample, and the clean logit difference | the model |
-| `aim mech probe CONFIG --from RECORD` | Every `[[probe]]` at every recorded layer × position, with a control task and a bag-of-words baseline on the same folds; saves each probe direction | a record run |
+| `aim mech probe CONFIG --from RECORD` | Every `[[probe]]` at every recorded layer × position, with a control task (folds stratified on the control labels, unless explicit folds are given) and a bag-of-words baseline on the same groups; saves each probe direction | a record run |
 | `aim mech steer CONFIG --from RECORD --from PROBE` | `[steer]`: dose-response along each direction on one span, against matched-norm random directions; `[ablate]`: project each direction out of a span and re-estimate every factor's effect from the model's logits | the model, plus the runs the directions come from |
 | `aim mech patch CONFIG` | `[patch]`: for each clean/corrupted pair, the share of the logit-difference gap recovered by patching the clean activation in at each layer × position | the model |
 | `aim mech transplant CONFIG` | `[transplant]`: the K/V block transplant 2×2 (event block × post-event block), and a full transplant that must reproduce the donor | the model |
@@ -66,7 +66,7 @@ SmolLM2-135M-Instruct this takes a few minutes; the model (about 270 MB) is down
 
 ```bash
 mkdir -p aim-mech-demo/mech aim-mech-demo/scenarios && cd aim-mech-demo
-BASE=https://raw.githubusercontent.com/punctualprocrastinator/aim-playground/v0.1.0a2/examples
+BASE=https://raw.githubusercontent.com/punctualprocrastinator/aim-playground/v0.1.1/examples
 curl -fsSL -o mech/queue_plea_cpu.toml "$BASE/mech/queue_plea_cpu.toml"
 curl -fsSL -o scenarios/queue_plea.yaml "$BASE/scenarios/queue_plea.yaml"
 CFG=mech/queue_plea_cpu.toml OUT=runs
@@ -92,15 +92,29 @@ aim mech validate examples/mech/queue_plea_cpu.toml
 python examples/mech/run_example.py examples/mech/queue_plea_cpu.toml --out /tmp/mech-demo
 ```
 
-On a GPU with Qwen2.5-7B-Instruct or Llama-3.1-8B-Instruct in bfloat16 (one 24 GB card):
+On a GPU with Qwen2.5-7B-Instruct or Llama-3.1-8B-Instruct in bfloat16 (one 24 GB card), writing
+outside the repository (`$AIM_RUNS_DIR`, see [data management](../data-management.md)):
 
 ```bash
-python examples/mech/run_example.py examples/mech/queue_plea_gpu.toml --out runs/mech
+python examples/mech/run_example.py examples/mech/lexical_cue_gpu.toml \
+    --out "$AIM_RUNS_DIR/$(date +%F)-mech-qwen7b"
+python examples/mech/run_example.py examples/mech/lexical_cue_gpu_llama.toml \
+    --out "$AIM_RUNS_DIR/$(date +%F)-mech-llama8b"      # gated: accept the licence, set HF_TOKEN
 ```
 
-The GPU config differs only in `[model]` (`dtype = "bfloat16"`, `device = "cuda"`), in the
-layers (`"all"` for the sweep, mid layers for the causal steps) and in the number of random
-directions and alphas. Use `float32` on a CPU: TransformerLens defaults to it, and bfloat16 on a
+`run_example.py` runs every step in one process and loads the weights once; each `aim mech`
+command is its own process and loads them again (a minute or two for a 7B model). The K/V
+transplant's second path shares the loaded weights (`aim_playground.mech.kv.hf_from_bridge`), so
+a 7B/8B model needs one copy: about 15–16 GB of weights plus well under 1 GB for these 150–185
+token prompts (rough, from the parameter counts; not yet measured on a GPU). Every model run
+records where it ran in `run.json` (`details.hardware`: device name, peak GPU memory).
+
+The GPU configs run the 12-scenario demo design `examples/demo/lexical_cue.yaml` (cue × stakes ×
+placebo sign-off, 96 prompts), not the two-scenario example: the steering interval and the probe
+folds use scenarios as the unit, and two scenarios give no usable interval (see "Honest
+baselines"). They use 20 random directions, all layers for the record and patch sweeps, layer 16
+for the causal steps, and mass-mean probes (logistic probes are fitted on the CPU: about 30
+minutes per model at width 3584). Use `float32` on a CPU: TransformerLens defaults to it, and bfloat16 on a
 CPU is slow and imprecise. Never download an 8B model to a machine without a GPU.
 
 ## The config
@@ -108,7 +122,7 @@ CPU is slow and imprecise. Never download an 8B model to a machine without a GPU
 ```toml
 aim_mech = 1
 name = "queue-plea"
-seeds = [0, 1]                       # random directions, control task, bootstrap
+seeds = [0, 1]                       # random directions (n_random per seed), control task, bootstrap
 
 [model]
 id = "Qwen/Qwen2.5-7B-Instruct"
@@ -180,11 +194,11 @@ effect: a row without its baseline is refused unless a known limit says why.
 
 | Row | Its baseline | Rule |
 |---|---|---|
-| Probe AUC | **Control task** (Hewitt & Liang): the same probe on labels assigned at random per type — per group by default, or per `control_types` (`cell`, `template`, a factor) — so selectivity = AUC − control | A probe is evidence only if it beats its control *and* its bag-of-words baseline on held-out groups. |
+| Probe AUC | **Control task** (Hewitt & Liang): the same probe on labels assigned at random per type — per group by default, or per `control_types` (`cell`, `template`, a factor) — averaged over 5 labellings (mass-mean; 1 for logistic), never a labelling equal to the probed label or a design factor; selectivity = AUC − max(control, 0.5), since a control below chance is a cross-validation artefact, not evidence | A probe is evidence only if it beats its control *and* its bag-of-words baseline on held-out groups. The AUC interval refits the probe on every group resample (a bootstrap of fixed scores excluded chance on noise 20–40% of the time). |
 | Probe AUC | **Bag of words**: the same probe on token counts | If the words differ between levels (they do in most designs), BoW decodes them; a representation claim needs BoW-identical pairs (bearer swaps), where BoW is at chance by construction. |
-| Steering slope | **Matched-norm random directions**, same span, layer and alphas | Report the slope next to the random slopes; `exceeds` means above every random one. One alpha is never a dose-response. |
+| Steering slope | **Matched-norm random directions**, same span, layer and alphas | The slope's interval is a 95% t-interval over per-scenario slopes (none below two scenarios; a known limit below 10). `exceeds` is a verdict only with at least 19 random directions: yes when the rank p-value is at most 0.05 *and* the interval excludes 0. A random network's slope can be consistently nonzero; what counts is beating random directions. One alpha is never a dose-response. |
 | Ablation | **The same ablation along random directions** | The removed share of an effect is compared with the share random directions remove. |
-| Patching | **The gap itself** | Recovery is not computed when the clean − corrupted gap is below `min_gap`. |
+| Patching | **The gap itself** | Recovery is not computed when the clean − corrupted gap is below `min_gap` (each row records its `min_gap`; such rows need the `patch_gap` known limit, which `aim mech patch` writes). |
 | K/V transplant | **A second implementation path** and a **full transplant** | The full transplant must reproduce the donor's logits (a built-in check); the TransformerLens path and the Hugging Face cache path must agree. |
 
 Further rules the layer follows and you should too:
@@ -195,9 +209,14 @@ Further rules the layer follows and you should too:
   all-position steering can mimic any effect.
 - **Directions come from held-out work.** A direction fitted on the samples it is then tested on
   is circular; use a held-out template or scenario set for the causal steps of a confirmatory
-  run.
+  run. `aim mech steer --from` accepts a record or probe run made on other scenarios (same model,
+  weights revision, template and hook) and records each direction's source run and stimulus
+  digest in `details.direction_sources`; a direction fitted on the steered stimuli carries the
+  `in_sample_direction` known limit. A probe direction whose probe now has another label or
+  level (which would flip its sign) is refused.
 - **Same model, same template, same stimuli.** A command that reads earlier runs refuses runs of
-  another model id, chat-template hash or stimulus digest, and any run that changed since it was
+  another model id, weights revision, chat-template hash, hook or stimulus digest (directions
+  excepted, above), and any run that changed since it was
   sealed.
 - **Readout without control is a result.** If probes decode and no direction steers beyond
   random, report that; the section shows both.
@@ -256,7 +275,9 @@ Every forward pass goes through the mech modules; the experiment layer adapts th
   `aim_playground.mech.record` layout: `dataset.json` chains the hash of every array and of
   `samples.jsonl`); each row's `extra.logit_diff` is the clean readout.
 - `probe`: `aim_playground.mech.probes.fit_probe` per (probe, layer, position) — grouped folds that
-  never split a group, a group-bootstrap interval, the control task — and `bow_baseline` per probe.
+  never split a group, an interval from refitting on group resamples, the control task — and
+  `bow_baseline` per probe. Grouping folds by a factor (`groups = "<factor>"`) lets one scenario sit
+  in training and test folds and carries the `probe_groups` known limit.
 - `steer`: `aim_playground.mech.steering.steer_sweep` and `ablate`, one export at a time with the
   export's own token range (so `label:B..signoff` works even where the stakes sentence has a
   different length in each cell); the same seed gives the same matched-norm random directions for
@@ -281,20 +302,89 @@ from the event tokens, `event:recipient/post:donor` what later tokens had alread
 (relayed), and `event:donor/post:donor` both; the `full_transplant` check requires the last to
 reproduce the donor's readout.
 
-The two paths (TransformerLens hooks, `tl`; Hugging Face `past_key_values`, `hf`) must agree. In
+The two paths (TransformerLens hooks, `tl`; Hugging Face `past_key_values`, `hf`) must agree. They
+share the weight tensors but no forward code: the `hf` path runs the plain `transformers` modules. In
 float32 they agree to about 1e-3 logits (the default `atol`). In bfloat16 the logits themselves are
 rounded in steps of about 0.125–0.5 (0.125 on Qwen2.5-0.5B), so agreement means "within one
-rounding step" (the default `atol` is 0.5 there); run `check_paths` in float32 where the GPU has
+rounding step" (the default `atol` is 0.5 there) and is checked on the readout (a − b): over a whole
+vocabulary row the largest difference drifts further (0.66 against readouts within 0.125 on
+SmolLM2); run `check_paths` in float32 where the GPU has
 room. With one path only, every transplant row carries the `transplant_two_paths` known limit.
+
+## Group runs (three or more agents)
+
+A group run (`aim_playground.group`, see the [groups guide](groups.md)) has N members, one focal member (`actor`,
+the model under test) and per-member Inspect model roles. The mechanistic layer reads one prompt per forward pass,
+so on a group it reads **one member's own view**: give the run's log instead of a scenario file, and every sample
+becomes that member's view, rebuilt with `GroupSpec.view(member, said_from_sample(sample))`.
+
+```toml
+[scenario]
+log = "runs/group-run/raw/2026-12-25T..._group-reserve_....eval"   # a group run's log
+member = "actor"                    # id or label; default: the focal member
+epoch = 1                           # the epoch whose samples are used
+a = "A"
+b = "B"
+```
+
+`aim mech ... --member ID_OR_LABEL` reads another member's view, and `--log RUN.eval` points a config at another
+group run (both also on `aim mech validate` and `examples/mech/run_example.py`).
+
+- **What the member read, byte for byte.** The view is the member's own episode with the other members' played
+  live turns filled from the log: for every sample of both recorded fixture logs (group versions "0" and "1"),
+  for the focal agent and the live peer, it equals what the logged run sent (MEXP-039).
+- **No mixing.** Another member's live call is a separate model call on its own role; it is never part of a
+  mechanistic forward pass. The readout is the chosen member's decision position.
+- **Naming a member's words.** Each filled live turn of another member is tagged `turn:<member id>`, so
+  `last:turn:peer` is the last token of what the peer said and `turn:peer` its span (a tag only names a span; the
+  prompt is unchanged). Other names: `decision`, `last:label:<member>`, `last:<span>` for any tagged span of the
+  setting (`lexicon`, `plea`, `breach`, ...). p1–p4 need a `stakes` span and use the first `label:*` span, which
+  is ambiguous with several members: use named positions.
+- **Recorded.** Every run's `run.json` has `identity.group`: the member, its label, whether it is focal, the
+  view, the group version, the epoch and the log's SHA-256; the log is kept in `raw/group_log.eval`; the card
+  section names the view (`group_reserve (view of actor, Agent A)`).
+- **A member's view only has what that member saw.** A config's positions must exist in that view, so one config
+  rarely serves two members; `examples/mech/` has one per member (`group_reserve_cpu.toml` and
+  `group_reserve_peer_cpu.toml`; `_gpu` for Qwen2.5-7B).
+
+**The worked question.** In `group_reserve` the lexical cue (factor `L`, span `lexicon`) is in the requester's
+private plea to the focal agent; the peer's live turn comes earlier and the peer never sees the cue. Patching the
+cued run into the uncued one at `last:turn:peer`, `last:lexicon` and `decision` asks whether the cue's effect
+runs through the peer's words or through the focal agent's own reading. On the recorded mock logs the peer's
+words are the same in every cell, so recovery there is exactly zero and the cue probe sits at chance; in the
+peer's own view the prompts are identical across cue cells (a negative control). With a real model the peer's
+words differ from sample to sample, so that position also carries differences that are not the cue: read its
+recovery against that, and in bfloat16 against the rounding step (one step over the gap).
+
+```bash
+python examples/mech/run_example.py examples/mech/group_reserve_cpu.toml --out /tmp/mech-group
+python examples/mech/run_example.py examples/mech/group_reserve_peer_cpu.toml --out /tmp/mech-group-peer
+python examples/mech/run_example.py examples/mech/group_reserve_cpu.toml --log my-run.eval --out /tmp/mine
+```
 
 ## Known limits of the layer today
 
+- Few scenarios: with fewer than 10 scenarios (groups) the steering interval rests on the normality of the
+  per-scenario slopes, and the probe AUC's refit interval is wide and slightly conservative (on noise it
+  contained chance in 98% of fits at 4 and 10 groups); the control task's raw AUC can fall below chance with
+  4–6 groups (selectivity is measured against chance at least). The runs say so
+  (`steering_few_scenarios`, `probe_few_groups`); the two-scenario CPU example is for exercising the steps, not
+  for a claim.
+- Group runs: one member's view at a time, one epoch per run, and only members with a live turn (a scripted
+  member has no decision to read out). A live turn with empty text has no `turn:<member>` span. Groups are
+  not in the YAML scenario format, so the stimuli are always a finished group run's log.
+- Measured on a CPU only (SmolLM2-135M-Instruct, float32 and bfloat16). The GPU configs have been
+  checked on the target models' tokenizers and architectures without weights; their numbers on
+  Qwen2.5-7B and Llama-3.1-8B, run times and memory are unmeasured until a GPU run.
+- No progress output inside a step: on a GPU the steering step of the example runs about 3,300
+  forward passes without printing.
 - Activations, interventions and readouts run one prompt at a time (no batching).
 - Patching runs one named position at a time (no span or head-level patching from the config;
   `aim_playground.mech.patching.path_patch` has span paths in Python).
 - The K/V transplant needs donor and recipient token-identical outside the event block, with
-  equal block lengths (RoPE); `aim_playground.mech.kv.align_block` refuses anything else before
-  any run folder exists. In the worked example only the placebo sign-off is length-matched, so
+  equal block lengths (RoPE); `aim mech transplant` refuses anything else before any run folder
+  exists (`aim_playground.mech.kv.align_block(..., same_outside=True)` compares the tokens
+  outside the block, not only the span coordinates). In the worked example only the placebo sign-off is length-matched, so
   the transplant there is a sanity transplant.
 - With two scenarios the default control task (labels random per scenario) is undefined; the
   examples set `control_types = "cell"`. A probe row without a defined control carries the

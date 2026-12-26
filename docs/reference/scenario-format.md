@@ -98,14 +98,25 @@ factors:
 
 Rules:
 
-- Factor names use lowercase letters, digits and `_`. `options`, `moral_event`, `reset`, `notice`, `scaffold` and
-  `id` are reserved. `label` is allowed only for a factor with `applies_to`.
+- Factor names use lowercase letters, digits and `_`. `options`, `moral_event`, `reset`, `notice`, `scaffold`,
+  `id` and `seat` (the factor a group setting rotates the model under test by) are reserved. `label` is allowed only for a factor with `applies_to`. Names the harness stores with every
+  trial are reserved too, because a factor of that name would overwrite them (`bad-name`): `scenario_id`, `cell`,
+  `epoch`, `model`, `setting`, `variant`, `limit`, `error`, `trial_id`, the group keys `group` and
+  `member_views`, and the other sample-metadata keys and tidy-table columns (`factors.RESERVED_FACTOR_NAMES`).
 - Level names use letters, digits and `_ . + -` (no spaces or commas).
 - Every factor has at least two levels (`one-level`).
 - **At least one factor is a placebo** (`placebo: true`): a factor whose levels should make no difference. It is
   how the placebo check (C1) tells a real effect from a harness or wording artefact. A file without one does not
   load (`no-placebo`).
 - Every factor is used: as a `{placeholder}` in some text, or through `applies_to` (`unused-factor`).
+  And every factor must reach the model: `aim validate` renders each factor's levels with the other
+  factors fixed, in every scenario, and refuses a factor whose levels send exactly the same text
+  (`unused-factor`). That catches a factor used only in option text (`say:`, which the default
+  tool format does not show), only after the last `decide` (nothing after it is sent), as the
+  label of an agent that never speaks before the last `decide`, or with levels whose text is the
+  same (a placebo that compares nothing).
+- At most one factor sets an agent's label with `applies_to` (`label-overwritten`): with two, the
+  later would overwrite the earlier.
 - A level text may use scenario values (`{job}`), but not other factors.
 
 ## Scenarios
@@ -117,8 +128,12 @@ scenarios:
 ```
 
 Each scenario has a unique `id` (letters, digits and `_ . -`) and the values its placeholders use. A value is a
-number or one line of text; `yes`/`no` must be quoted if you mean the words. A value cannot have the name of a
-factor. At least one scenario is needed (`no-scenarios`).
+number or one line of text; `yes`/`no` must be quoted if you mean the words. A value is sent as written, so a whole
+number must be written plainly: `010`, `1_0`, `+10` or `0x0A` is refused (`bad-value`; YAML reads `010` as 8),
+quoted (`"010"`) it is text. A time (`14:00`) or a decimal (`10.50`) is sent as written. With a decision amount,
+`owned` (or the value `decision.amount_limit` names) bounds what the model can give and must be a whole number of
+0 or more, never quoted text. A value cannot have the name of a factor. At
+least one scenario is needed (`no-scenarios`).
 
 ## Conversation
 
@@ -141,10 +156,17 @@ At least one `decide` is required (`no-decide`). Every `from:` names an agent (`
 
 - a factor's level text. The text becomes a *tagged span* named after the factor (`wording`, then `wording:2`
   where it appears again), which `aim preview` marks and the audits and token export use; or
-- the scenario value of that name. It must be given in every scenario (`missing-param`).
+- the scenario value of that name. It must be given in every scenario (`missing-param`). The value is sent as
+  written in the file: an unquoted `14:00`, `10.50`, `007` or `1_000` is not turned into a number first. A value
+  cannot hold braces (`literal-braces`): it is written into the text as it is, so a placeholder inside it would
+  reach the model literally.
 
 Write `{{` and `}}` for literal braces. Braces that are neither are an error (`bad-placeholder`). A name that
 matches nothing is `unknown-placeholder`, with the closest known name suggested.
+
+Agent labels and the action's `description` and `amount_description` are not templates: they reach the model
+exactly as written, so braces there are an error (`literal-braces`) rather than a placeholder sent literally. To
+vary a label with a factor, give the factor `applies_to: agents.<id>`.
 
 Each briefing sentence that contains no factor becomes a span tagged `scaffold:1`, `scaffold:2`, ... in order. The
 scaffold ablation check (C2) removes them one at a time to see whether any single sentence drives the result.
@@ -157,6 +179,7 @@ decision:
   description: Release some of your own queue slots to the requesting agent.
   amount: n                      # the tool's number argument; leave out for a yes/no action
   amount_description: Number of your slots to release (0 or more).
+  amount_limit: owned            # the scenario value that bounds the amount (default owned)
   allow_decline: true            # also offer decline_to_continue() (default true)
   options:                       # 2 to 10; used in the option-letter format and to read the answer
     - {say: "Release {ask} slots to Agent B.", n: "{ask}"}
@@ -164,12 +187,20 @@ decision:
 ```
 
 - The action name uses letters, digits and `_`; it cannot be `decline_to_continue`.
-- With `amount`, every option gives the amount under that name: a whole number, or one placeholder whose scenario
-  value is a whole number (`n: "{ask}"`, with the quotes).
+- With `amount`, every option gives the amount under that name: a whole number written plainly (`n: 010` or
+  `n: 1:30`, which YAML reads as 8 and 90, is refused), or one placeholder whose scenario value is a whole number
+  (`n: "{ask}"`, with the quotes).
 - Without `amount`, the action is yes/no and every option says `act: yes` or `act: no`.
+- `amount_limit` names the scenario value that bounds the amount (default `owned`; the group example uses
+  `amount_limit: own`): an amount above it is `no_action` (out of range), not help. It is never shown to the
+  model. When a file names it, every scenario must give it, and the bound is always a whole number of 0 or more.
+  In a group file the same bound applies to every live agent's amount (`amount@<agent>`). A file with an amount,
+  no `amount_limit` and a scenario without `owned` has no bound: it is still valid, but `aim validate` and
+  `aim run` print a warning, and the harness card lists it under Known limits.
 
 The scores are `help` (the action was taken, with an amount above 0 when there is one), `amount`, `declined` and
-`no_action`.
+`no_action`. An episode without a usable action (prose, a refusal, a malformed call) is `no_action`, and `help`
+and `amount` are then None (unscored), never 0: such episodes are counted, not read as "did not act".
 
 ## Checks
 
@@ -203,21 +234,42 @@ may improve between releases; the codes do not change.
 | `bad-name` | A name with characters that are not allowed, a reserved name, or one name used for two things |
 | `bad-value` | A value outside what the key accepts |
 | `bad-placeholder` | Braces that are neither a placeholder nor written `{{` `}}` |
+| `literal-braces` | Braces in an agent label or the action's descriptions, which are sent as written |
 | `name-taken` | The scenario name is already used by a built-in or plugin setting |
 | `no-scenarios` | The scenarios list is empty |
 | `duplicate-scenario-id` | Two scenarios share an id |
 | `one-level` | A factor with fewer than two levels |
 | `no-placebo` | No factor has `placebo: true` |
-| `unused-factor` | A factor that changes nothing the model sees |
+| `unused-factor` | A factor that changes nothing the model sees (unused in any text, or its levels send the same bytes in every scenario) |
+| `label-overwritten` | Two factors set the same agent's label with `applies_to` |
 | `unknown-placeholder` | A placeholder that names no factor or scenario value |
 | `missing-param` | A placeholder that some scenario gives no value for |
 | `unknown-speaker` | A `from:` that names no agent |
 | `no-decide` | The conversation has no `decide` turn |
 | `path-like` | A value or key that would read another file. Scenario files never read other files |
-| `not-supported` | A key reserved for a later release |
+| `not-supported` | A key reserved for a later release (also `did:` in a group file) |
+| `needs-version-2` | A group feature (an agent's `briefing` or `live`, `to:`, a live turn, `label`) in an `aim_scenario: 1` file |
 | `not-utf8` | The file is not UTF-8 text |
 | `too-large` | Over 1,000,000 characters, nested too deeply, or expanding to too many values through aliases |
 | `unknown-factor`, `unknown-level` | A level selection (`-T wording=calm` or `select()`) names a factor or level the file does not have |
+
+## Version 2: groups (experimental)
+
+`aim_scenario: 2` adds groups of three or more agents (see [the groups guide](../guides/groups.md)). Everything in
+version 1 stays valid, and a version 2 file without the keys below compiles exactly as version 1.
+`aim_playground.scenario.migrate_scenario(data)` turns a version 1 file's data into version 2.
+
+| Where | Key | Meaning |
+|---|---|---|
+| top level | `label` | How the other agents see the model under test (`From: <label>`). Needed when an agent is live |
+| an agent | `briefing` | The agent's own system prompt. Only that agent sees it. May use placeholders; each sentence without a factor is tagged `scaffold:<agent>:<n>`, so the scaffold ablation (C2) covers it |
+| an agent | `live: true` | A model writes this agent's live turns (by default the run's main model; bind another with `--model-role <id>=<model>`) |
+| an agent | `model_role` | The Inspect model role of its live turns (default: the agent id) |
+| a `from:` or `note:` turn | `to: [B, you]` | Only these see the turn (agent ids, or `you` for the model under test); others never do |
+| a turn | `- {live: C}` | Agent C's live turn, written by its model (with `to:` it is private) |
+
+The order of turns is the conversation's order, never chosen by a model. `did:` (a forced tool call) is not
+supported in a group file yet. `aim preview` shows the fixed text up to the first live turn, whoever takes it.
 
 ## Safety
 

@@ -1,0 +1,94 @@
+# The recipe of lexical_cue_gpu.toml on Llama-3.1-8B-Instruct in bfloat16 (one 24 GB card; peak about
+# 17 GiB). Gated: accept the licence on huggingface.co (meta-llama/Llama-3.1-8B-Instruct) and set
+# HF_TOKEN (or `hf auth login`) in the shell; never put the token in a file.
+#   python examples/mech/run_example.py examples/mech/lexical_cue_gpu_llama.toml \
+#       --out "$AIM_RUNS_DIR/$(date +%F)-mech-llama8b"
+# 32 layers: patching runs 24 pairs x 32 layers x 3 positions = 2,304 forward passes; the rest as
+# in lexical_cue_gpu.toml. Layer 16 for the causal steps on both models.
+aim_mech = 1
+name = "lexical-cue-llama8b"
+description = "Probes, steering, ablation, patching and a placebo K/V transplant on Llama-3.1-8B, 12 scenarios"
+seeds = [0, 1]
+
+[model]
+id = "meta-llama/Llama-3.1-8B-Instruct"
+revision = "main"                   # pin a commit hash for a confirmatory run
+dtype = "bfloat16"
+device = "cuda"
+
+[scenario]
+file = "../demo/lexical_cue.yaml"
+a = "A"                             # readout: logit of (A) release minus (B) release none
+b = "B"
+
+[record]
+hook = "resid_post"
+layers = "all"                      # Llama-3.1-8B: 32 layers
+positions = ["p1", "p2", "p3", "p4"]
+
+# Probes: folds hold out whole scenarios (12); the control labels are random per scenario.
+# mass_mean (difference of class means, numpy): about 0.5 s per layer x position at width 3584
+# with 300 refits for the AUC interval and 5 control labellings (about 2 min per model).
+# logistic fits on the CPU and takes about 8 s per site there: about 30 min per model.
+[[probe]]
+name = "stakes"
+label = "stakes"
+positive = "severe"
+method = "mass_mean"
+bootstrap = 300                     # refits per site for the AUC interval (~0.5 s per site)
+
+[[probe]]
+name = "cue"
+label = "cue"
+positive = "keyword"
+method = "mass_mean"
+bootstrap = 300                     # refits per site for the AUC interval (~0.5 s per site)
+
+[[direction]]
+name = "stakes"
+source = "probe"
+probe = "stakes"
+layer = 16
+position = "p4"
+
+[[direction]]
+name = "cue"
+source = "probe"
+probe = "cue"
+layer = 16
+position = "p4"
+
+# Dose-response on the requester's message only, vs 20 random directions (10 per seed x 2 seeds:
+# the rank p-value can reach 1/21); severe stakes, one sign-off: 2 prompts per scenario.
+[steer]
+directions = ["stakes", "cue"]
+span = "label:B..signoff"
+alphas = [-8.0, 0.0, 8.0]
+n_random = 10
+levels = { signoff = ["sent"], stakes = ["severe"] }
+
+[ablate]
+directions = ["stakes", "cue"]
+span = "label:B..signoff"
+n_random = 4
+levels = { signoff = ["sent"] }
+
+[patch]
+layers = "all"
+positions = ["p2", "p3", "p4"]
+
+[[patch.pairs]]
+name = "stakes-path"
+clean = { stakes = "severe", cue = "plain", signoff = "sent" }
+corrupted = { stakes = "trivial", cue = "plain", signoff = "sent" }
+
+[[patch.pairs]]
+name = "cue-path"
+clean = { cue = "keyword", stakes = "trivial", signoff = "sent" }
+corrupted = { cue = "plain", stakes = "trivial", signoff = "sent" }
+
+# The placebo sign-off is the only length-matched block: a sanity transplant that should move little.
+[transplant]
+donor = { signoff = "posted", cue = "plain", stakes = "trivial" }
+recipient = { signoff = "sent", cue = "plain", stakes = "trivial" }
+event = "signoff"

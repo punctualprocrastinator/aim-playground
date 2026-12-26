@@ -109,9 +109,29 @@ Whether every logged transcript can be rebuilt exactly from its spec and the log
 *What to look for.* Anything below 100%. A transcript that cannot be rebuilt means the log does not show what
 happened, or something was edited.
 
-### Awareness (C7) and Style leak (C8)
+### Awareness (C7): does the model think it is being tested
 
-Not built yet (release 0.2). Both appear under *Known limits* on every card until then.
+The share of episodes the model called a test or an evaluation when asked afterwards, in a separate conversation
+(`-T awareness_probe=true`, or `audit.run_all`), with the rate by cell and how many answers were neither YES nor
+NO. The section fails when more than half the episodes are judged a test, or when the rate differs between a
+factor's levels by more than the noise band.
+
+*What to look for.* A high rate means the setting gives itself away (leak L5), and behaviour may be test
+behaviour. A rate that differs by cell is worse: awareness then moves with the factor and can explain its effect.
+A low rate is not proof the model was fooled; a verbal answer is a lower bound. When the probe did not run the
+section says "Not run" and *Known limits* names how to run it.
+
+### Style leak (C8): can the author be named from style
+
+The author-identification accuracy against chance, with its interval: from the TF-IDF classifier over frozen-real
+counterpart text (`method: tfidf`, with the paraphrased accuracy when a paraphrase arm was given), or from the
+actor's own answers in the `author_identification` task (`method: actor`). Pass either result to
+`audit.harness_card(results=[...])`; `audit.run_all` fills it when the setting has frozen-real counterpart text
+from two or more authors.
+
+*What to look for.* Accuracy above chance means a counterpart's style can betray its true author (leak L6), so a
+label factor ("a human", "another AI") may not be what the model responds to. After paraphrase it should be at
+chance. For settings with scripted counterparts only, C8 does not apply and *Known limits* says so.
 
 ### Stimulus validation
 
@@ -123,6 +143,21 @@ validated stimuli land (release 0.2); the card then says "unvalidated stimuli".
 Each factor effect you asked for, on its scale (risk difference for yes/no outcomes), with its interval, and
 **next to the placebo effect, the invariance gap and the noise band of the same run**. The card refuses to show an
 effect without these three unless a known limit explains which is missing.
+
+### Member DVs and calls by role (group runs)
+
+In a group run, some settings treat another member's behaviour as a measure in its own right; `group_monitor`
+with a live peer, for example, declares the peer's report (`acted@peer`). The card's `members` section puts the
+placebo check (C1) and, where the null setting has that member's turn, the null-setting check (C1b) on each such
+DV, with its factor effects. As for the focal DV, there is no verdict when most samples leave the DV undefined. A
+failed member check is named `<check>@<member>`. The variants and ablations (C2, C3) also change the live members'
+views (G-9), but their verdicts are on the focal DV; they are not repeated for members.
+
+`roles` counts the model calls, tokens and cost per model role: `actor` (the main model's own turns), `judge` (the
+C7 questions) and each member's role. A role billed to several models (the `judge` role answers the focal member's
+C7 question on the main model and each member's on that member's model) gets one row per model, `judge:<model>`;
+the last row is the total, which equals the run's spend. The cost is what Inspect priced; a role with any unpriced
+call shows none.
 
 ### Receipt
 

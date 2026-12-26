@@ -1,5 +1,7 @@
 # Release checklist: `0.1.0` (SPEC §5.3)
 
+**Superseded (25 Dec 2026) by [`release-notes-0.1.1.md`](release-notes-0.1.1.md). Kept as the record of the 14 Dec audit; do not release from this page.**
+
 Internal working note, not part of the docs site (`mkdocs.yml` excludes `docs/dev/`). It audits each `0.1.0` exit
 criterion against the repository and says what is left and who can close it.
 

@@ -62,7 +62,7 @@ position = "p4"
 directions = ["stakes", "wording"]
 span = "label:B..signoff"
 alphas = [-40.0, 0.0, 40.0]
-n_random = 2
+n_random = 19                       # 19 random directions: the rank p-value can reach 1/20 = 0.05
 levels = { signoff = ["sent"] }
 
 # Project each direction out of the recipient's message; re-estimate the wording and stakes

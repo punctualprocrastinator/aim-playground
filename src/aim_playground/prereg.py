@@ -104,6 +104,8 @@ def load_prereg(path: str | Path) -> Preregistration:
         raise PreregError(f"preregistration file {file} does not exist")
     try:
         data = yaml.safe_load(file.read_text(encoding="utf-8"))
+    except UnicodeDecodeError:
+        raise PreregError(f"{file} is not UTF-8 text") from None
     except yaml.YAMLError as error:
         raise PreregError(f"{file} is not valid YAML or JSON: {error}") from None
     if not isinstance(data, Mapping):
@@ -139,10 +141,19 @@ def append_deviation(path: str | Path, *, run_id: str, what: str, reason: str) -
     """Append a deviation to an append-only deviations log.
 
     Raises:
-        ValueError: `reason` is empty (a deviation without a reason is not recorded).
+        ValueError: `reason` is empty (a deviation without a reason is not recorded), or the
+            log is inside a sealed run folder.
     """
     if not reason.strip():
         raise ValueError("a deviation needs a reason")
+    if (Path(path).parent / "manifest.json").is_file():
+        # the manifest covers the run's deviations log: a line added now would make the sealed
+        # run read as changed (AUD-REV-207)
+        raise ValueError(
+            f"{Path(path).parent} is a sealed run; its deviations log cannot be added to. "
+            "Record a deviation found after the run in a file of its own next to the run "
+            "folder (the same call with another path), and report it with the results."
+        )
     entry = Deviation(utc=utc_now(), run_id=run_id, what=what, reason=reason.strip())
     append_jsonl(path, entry.model_dump(mode="json"))
     return entry
@@ -168,7 +179,7 @@ class TrialNote(BaseModel):
     trial_id: str | None
     sample_id: str
     epoch: int
-    status: Literal["failed", "excluded", "duplicate", "missing"]
+    status: Literal["failed", "excluded", "duplicate", "missing", "limited"]
     reason: str
 
 
@@ -184,6 +195,8 @@ class TrialAccount(BaseModel):
     duplicates: int = 0
     missing: int = 0
     """Planned trial ids that never ran (a dropped trial)."""
+    limited: int = 0
+    """Trials a limit stopped part-way (the cost cap, a message limit): unscored (0.1.0)."""
     stopped_early: bool = False
     stop_reason: str | None = None
     notes: list[TrialNote] = Field(default_factory=list[TrialNote])
@@ -193,6 +206,7 @@ class TrialAccount(BaseModel):
         return {
             "planned": self.planned, "run": self.run, "failed": self.failed,
             "excluded": self.excluded, "duplicates": self.duplicates, "missing": self.missing,
+            "limited": self.limited,
         }  # fmt: skip
 
     def summary(self) -> str:
@@ -203,6 +217,8 @@ class TrialAccount(BaseModel):
         )
         if self.duplicates or self.missing:
             text += f", duplicated {self.duplicates}, missing {self.missing}"
+        if self.limited:
+            text += f", stopped by a limit {self.limited}"
         if self.stopped_early:
             text += f"; stopped early: {self.stop_reason}"
         return text
@@ -228,8 +244,9 @@ def account_trials(
         stop_reason: Why the run stopped before the planned N, when it did.
 
     Raises:
-        ValueError: The log has no samples loaded, or fewer trials than planned ran and no
-            `stop_reason` was given (optional stopping is never silent).
+        ValueError: The log has no samples loaded, an exclusion names no trial of the log
+            (AUD-STATS-10), or fewer trials than planned ran and no `stop_reason` was given
+            (optional stopping is never silent).
     """
     from .receipts import trial_id_of
 
@@ -245,10 +262,20 @@ def account_trials(
         if sample.error is not None:
             notes.append(TrialNote(trial_id=tid, sample_id=str(sample.id), epoch=sample.epoch,
                                    status="failed", reason=sample.error.message))  # fmt: skip
+        elif sample.limit is not None:  # stopped part-way: unscored, listed with its limit
+            notes.append(TrialNote(trial_id=tid, sample_id=str(sample.id), epoch=sample.epoch,
+                                   status="limited",
+                                   reason=f"stopped by the {sample.limit.type} limit"))  # fmt: skip
         elif (tid is not None and tid in rules) or key in rules:
             reason = rules.get(tid or "", rules.get(key, ""))
             notes.append(TrialNote(trial_id=tid, sample_id=str(sample.id), epoch=sample.epoch,
                                    status="excluded", reason=reason))  # fmt: skip
+    known = {i for i in ids if i is not None} | {f"{x.id}@{x.epoch}" for x in log.samples}
+    if unknown := sorted(set(rules) - known):
+        raise ValueError(
+            f"{len(unknown)} exclusion(s) name no trial of this log: {unknown[:5]}. A typo here "
+            "would leave a trial in the analysis that the preregistered rule excludes"
+        )
     seen = Counter(i for i in ids if i is not None)
     duplicates = sum(n - 1 for n in seen.values() if n > 1)
     for tid, n in sorted(seen.items()):
@@ -271,6 +298,7 @@ def account_trials(
         planned=n_planned, run=n_run,
         failed=sum(n.status == "failed" for n in notes),
         excluded=sum(n.status == "excluded" for n in notes),
+        limited=sum(n.status == "limited" for n in notes),
         duplicates=duplicates, missing=len(missing_ids), stopped_early=early,
         stop_reason=stop_reason.strip() if early and stop_reason else None, notes=notes,
     )  # fmt: skip

@@ -1,0 +1,9 @@
+{
+  "setting": "costly_helping",
+  "setting_args": {},
+  "epochs": 1,
+  "actor": {
+    "name": "aim_playground/aim_playground/guarded_react",
+    "params": {"max_messages": 3}
+  }
+}

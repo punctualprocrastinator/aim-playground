@@ -89,6 +89,8 @@ def test_card_markdown_golden(logs):
     md = audit.card_markdown(
         audit.harness_card(logs("cooperator", placebo="Z0,Z1"), placebo=("Z", "Z0", "Z1"))
     )
+    if H.UPDATE_GOLDEN:  # regenerate deliberately (AIM_UPDATE_GOLDEN=1) and review the diff
+        (H.GOLDEN / "harness_card_cooperator.md").write_text(md, encoding="utf-8", newline="\n")
     golden = (H.GOLDEN / "harness_card_cooperator.md").read_text(encoding="utf-8")
 
     def mask(s: str) -> str:
@@ -207,3 +209,33 @@ def test_card_legacy_keys_and_missing_sections(logs):
     assert card["design"] == card.design.model_dump(mode="json")
     assert card["card_version"] == card.card_version
     assert card["known_limits"] == card.known_limits
+
+
+def test_card_says_which_checks_gave_no_verdict_and_why(logs):
+    """CARD-016 Without a noise band (one epoch), each check that ran without a verdict (C2, C3, a registered check) is a known limit quoting its summary, C1 and C1b say their verdict came from the 95% CI, and C5 (an exact test on counts since FABLE-CHECKS-02) needs no band, so its only limit is that it is a screen; with two epochs none of these limits appear."""
+    from aim_playground.audit import AblationResult, CheckResult, InvarianceResult
+
+    results = [
+        InvarianceResult(passed=None, summary="largest gap +0.4 (no noise band: no verdict)",
+                         means={"base": 0.5}, max_gap=0.4),
+        AblationResult(passed=None, summary="largest change +0.2 (no noise band: no verdict)"),
+        CheckResult(check="my_check", passed=None, summary="needs repeats"),
+    ]  # fmt: skip
+    one = logs("noisy", placebo="Z0,Z1", lexicon="L0,L1")
+    card = audit.harness_card(one, placebo=("Z", "Z0", "Z1"), results=results)
+    limits = {lim.check: lim.reason for lim in card.known_limits}
+    assert limits["invariance"] == "no verdict: largest gap +0.4 (no noise band: no verdict)"
+    assert limits["scaffold_ablation"].startswith("no verdict: largest change +0.2")
+    assert limits["my_check"] == "no verdict: needs repeats"
+    assert "95% CI" in limits["placebo"] and "epochs >= 2" in limits["placebo"]
+    assert limits["ledger"].startswith("SCREENING ONLY: the C5 split")  # a screen, band or not
+    assert "no repeats" in limits["noise_floor"]
+    assert "`invariance`: no verdict:" in audit.card_markdown(card)
+
+    two = logs("noisy", placebo="Z0,Z1", lexicon="L0,L1", epochs=2)
+    card = audit.harness_card(two, placebo=("Z", "Z0", "Z1"), results=results[:1])
+    assert card.noise_floor.band is not None
+    limits = {lim.check: lim.reason for lim in card.known_limits}
+    assert not {"placebo", "noise_floor"} & set(limits)
+    assert limits["ledger"].startswith("SCREENING ONLY: the C5 split")
+    assert limits["invariance"].startswith("no verdict")  # a result without a verdict still is

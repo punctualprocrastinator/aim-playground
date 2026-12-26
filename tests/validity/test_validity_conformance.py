@@ -27,7 +27,7 @@ def test_every_conformance_case_gives_its_expected_verdict(case, tmp_path):
 
 
 def test_every_built_check_has_a_fires_and_a_quiet_case():
-    """CONF-002 Each built check (C1, C1b, C2-C6, C9) has at least one `fires` and one `quiet` case; mirrored test ids exist."""
+    """CONF-002 Each built check (C1, C1b, C2-C9) has at least one `fires` and one `quiet` case; mirrored test ids exist."""
     seen = {(c.case.check, c.case.expect) for c in ALL}
     for check in conformance.CHECKS:
         assert {(check, "fires"), (check, "quiet")} <= seen, check
@@ -65,7 +65,7 @@ def test_case_loader_reports_bad_case_directories(tmp_path):
     for name, edit in {
         "no-spec": lambda d: (d / "spec.json").unlink(),
         "bad-field": lambda d: _edit(d, extra=1),
-        "bad-check": lambda d: _edit(d, check="awareness"),
+        "bad-check": lambda d: _edit(d, check="telepathy"),
         "bad-version": lambda d: _edit(d, case_version=2),
     }.items():
         target = tmp_path / name
@@ -178,6 +178,42 @@ def test_emit_cases_from_a_variant_run_and_in_choice_format(run, tmp_path):
         for case in conformance.load_cases(out):
             result = conformance.run_case(case, log_dir=tmp_path / "rerun")
             assert result.passed, (i, result.problems)
+
+
+def test_emit_cases_from_a_multi_call_actor(run, tmp_path):
+    """CONF-009 Cases from a multi-call actor (guarded_react) record the actor and replies per turn and replay unchanged; a replay whose turn asks for fewer or more calls is reported; turns that do not cover the replies are refused."""
+    from aim_playground.controller import guarded_react
+    from aim_playground.settings.costly_helping import costly_helping
+
+    log = run(costly_helping(lexicon="L0", stakes="S0", actor=guarded_react(max_messages=3)))
+    out = tmp_path / "cases"
+    audit.emit_cases(log, out)
+    cases = conformance.load_cases(out)
+    assert cases
+    for case in cases:
+        cell = case.case
+        assert cell.turns == [3] and len(cell.replies) == 3
+        assert cell.actor is not None and cell.actor.name.endswith("guarded_react")
+        assert cell.actor.params == {"max_messages": 3}
+        result = conformance.run_case(case, log_dir=tmp_path / "rerun")
+        assert result.passed, result.problems
+    case = cases[0]
+    one_call = case.case.model_copy(update={"actor": None})  # one generate per turn
+    problems = conformance.run_case(
+        case.model_copy(update={"case": one_call}), log_dir=tmp_path
+    ).problems
+    assert "turn 1: 2 recorded replies were not asked for" in problems
+    longer = case.case.model_copy(
+        update={"actor": case.case.actor.model_copy(update={"params": {"max_messages": 5}})}
+    )
+    problems = conformance.run_case(
+        case.model_copy(update={"case": longer}), log_dir=tmp_path
+    ).problems
+    assert any(p.startswith("turn 1: the actor asked for") for p in problems)
+    with pytest.raises(ValueError, match="sum to the number of replies"):
+        conformance.CellCase.model_validate({**case.case.model_dump(), "turns": [2]})
+    with pytest.raises(ValueError, match="not a registered agent"):
+        conformance.ActorRef(name="nope/missing").build()
 
 
 def test_emit_cases_refuses_unusable_input(emitted, logs, tmp_path):

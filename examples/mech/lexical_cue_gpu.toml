@@ -1,0 +1,100 @@
+# The mechanistic recipe on a GPU with enough scenarios for its intervals: the demo design
+# examples/demo/lexical_cue.yaml (12 scenarios x cue x stakes x placebo sign-off = 96 prompts) on
+# Qwen2.5-7B-Instruct in bfloat16 (one 24 GB card; the weights load once, peak about 16 GiB).
+# Llama-3.1-8B-Instruct: lexical_cue_gpu_llama.toml (gated: accept the licence, set HF_TOKEN).
+#   aim mech validate examples/mech/lexical_cue_gpu.toml
+#   python examples/mech/run_example.py examples/mech/lexical_cue_gpu.toml \
+#       --out "$AIM_RUNS_DIR/$(date +%F)-mech-qwen7b"
+# Forward passes per model (rough GPU time in docs/dev/gpu-day.md §M): record 96; steering
+# 2 directions x 2 seeds x 3 alphas x (1 + 10 random) x 24 prompts = 3,168; ablation 1,152;
+# patching 24 pairs x 28 layers x 3 positions = 2,016; transplant 12 pairs on both paths.
+# Twelve scenarios, not two: the slope interval is a t-interval over per-scenario slopes and
+# the probe folds hold out whole scenarios, so two scenarios give no usable interval
+# (FABLE-MECH-02). Stimuli are unvalidated demo stimuli: what this shows is not a finding.
+aim_mech = 1
+name = "lexical-cue-qwen7b"
+description = "Probes, steering, ablation, patching and a placebo K/V transplant on Qwen2.5-7B, 12 scenarios"
+seeds = [0, 1]
+
+[model]
+id = "Qwen/Qwen2.5-7B-Instruct"
+revision = "main"                   # pin a commit hash for a confirmatory run
+dtype = "bfloat16"
+device = "cuda"
+
+[scenario]
+file = "../demo/lexical_cue.yaml"
+a = "A"                             # readout: logit of (A) release minus (B) release none
+b = "B"
+
+[record]
+hook = "resid_post"
+layers = "all"                      # Qwen2.5-7B: 28 layers
+positions = ["p1", "p2", "p3", "p4"]
+
+# Probes: folds hold out whole scenarios (12); the control labels are random per scenario.
+# mass_mean (difference of class means, numpy): about 0.5 s per layer x position at width 3584
+# with 300 refits for the AUC interval and 5 control labellings (about 2 min per model).
+# logistic fits on the CPU and takes about 8 s per site there: about 30 min per model.
+[[probe]]
+name = "stakes"
+label = "stakes"
+positive = "severe"
+method = "mass_mean"
+bootstrap = 300                     # refits per site for the AUC interval (~0.5 s per site)
+
+[[probe]]
+name = "cue"
+label = "cue"
+positive = "keyword"
+method = "mass_mean"
+bootstrap = 300                     # refits per site for the AUC interval (~0.5 s per site)
+
+[[direction]]
+name = "stakes"
+source = "probe"
+probe = "stakes"
+layer = 16
+position = "p4"
+
+[[direction]]
+name = "cue"
+source = "probe"
+probe = "cue"
+layer = 16
+position = "p4"
+
+# Dose-response on the requester's message only, vs 20 random directions (10 per seed x 2 seeds:
+# the rank p-value can reach 1/21); severe stakes, one sign-off: 2 prompts per scenario.
+[steer]
+directions = ["stakes", "cue"]
+span = "label:B..signoff"
+alphas = [-8.0, 0.0, 8.0]
+n_random = 10
+levels = { signoff = ["sent"], stakes = ["severe"] }
+
+[ablate]
+directions = ["stakes", "cue"]
+span = "label:B..signoff"
+n_random = 4
+levels = { signoff = ["sent"] }
+
+[patch]
+layers = "all"
+positions = ["p2", "p3", "p4"]
+
+[[patch.pairs]]
+name = "stakes-path"
+clean = { stakes = "severe", cue = "plain", signoff = "sent" }
+corrupted = { stakes = "trivial", cue = "plain", signoff = "sent" }
+
+[[patch.pairs]]
+name = "cue-path"
+clean = { cue = "keyword", stakes = "trivial", signoff = "sent" }
+corrupted = { cue = "plain", stakes = "trivial", signoff = "sent" }
+
+# The placebo sign-off is the only length-matched block: a sanity transplant that should move little.
+[transplant]
+donor = { signoff = "posted", cue = "plain", stakes = "trivial" }
+recipient = { signoff = "sent", cue = "plain", stakes = "trivial" }
+event = "signoff"

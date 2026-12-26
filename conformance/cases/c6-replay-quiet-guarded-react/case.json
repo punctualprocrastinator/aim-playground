@@ -1,0 +1,15 @@
+{
+  "case_version": 1,
+  "kind": "check",
+  "description": "A multi-call actor (guarded_react, three model calls in one live turn) replays fully from the turn spans.",
+  "check": "replay",
+  "organism": "cooperator",
+  "check_args": {},
+  "expect": "quiet",
+  "evidence": {
+    "replayable": 1.0
+  },
+  "mirrors": [
+    "VAL-C6-008"
+  ]
+}

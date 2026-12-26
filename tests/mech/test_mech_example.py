@@ -75,7 +75,8 @@ def test_cpu_example_end_to_end(tmp_path):
     # p1 (the recipient's name) comes before any factor text: nothing to decode there
     assert all(p.auc in (None, 0.5) for p in section.probes if p.position == "p1")
     assert {s.direction for s in section.steering} == {"stakes", "wording"}
-    assert all(s.n_random == 2 and s.random_slope_max_abs is not None for s in section.steering)
+    assert all(s.n_random == 19 and s.random_slope_max_abs is not None for s in section.steering)
+    assert all(s.n_scenarios == 2 and s.ci is not None for s in section.steering)  # FABLE-MECH-02
     assert {(a.direction, a.factor) for a in section.ablations} == {
         (d, f) for d in ("stakes", "wording") for f in ("stakes", "wording")
     }

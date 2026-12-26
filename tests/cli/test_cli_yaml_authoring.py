@@ -110,11 +110,11 @@ def test_validate_reports_all_problems_at_once():
 
 
 def test_scenario_json_schema_for_editors():
-    """YAML-008 A JSON Schema for the scenario format is published (editor autocompletion, docs)."""
+    """YAML-008 A JSON Schema for the scenario format is published (editor autocompletion, docs); it accepts every format version this release reads (1, and 2 for groups)."""
     from aim_playground.scenario import scenario_json_schema
 
     schema = scenario_json_schema()
-    assert schema["properties"]["aim_scenario"]["const"] == 1
+    assert schema["properties"]["aim_scenario"]["enum"] == [1, 2]
     assert {"name", "briefing", "factors", "scenarios", "conversation", "decision"} <= set(
         schema["required"]
     )
@@ -288,3 +288,80 @@ def test_cli_run_exits_1_when_a_check_fails_and_still_writes_the_card(tmp_path):
     assert out.exit_code == 1, out.output
     assert (tmp_path / "derived" / "harness_card.json").exists()
     assert "placebo" in out.output.lower()
+
+
+_GROUP_FILE = "examples/groups/reserve_group.yaml"
+
+
+def test_scenario_version_2_reads_version_1_unchanged():
+    """YAML-023 Format version 2 (groups, experimental): `migrate_scenario` turns a version 1 file into version 2 without changing it otherwise, and the migrated file compiles to byte-identical specs; a version 2 file without group features compiles to an ordinary scenario setting; group features in a version 1 file are a `needs-version-2` problem naming the line."""
+    import yaml
+
+    from aim_playground.scenario import (
+        GroupScenarioSetting,
+        ScenarioSetting,
+        loads_scenario,
+        migrate_scenario,
+        validate_scenario,
+    )
+
+    text = (H.DATA / "scenarios" / "valid_queue.yaml").read_text(encoding="utf-8")
+    data = yaml.safe_load(text)
+    migrated = migrate_scenario(data)
+    assert migrated["aim_scenario"] == 2 and data["aim_scenario"] == 1
+    assert {k: v for k, v in migrated.items() if k != "aim_scenario"} == {
+        k: v for k, v in data.items() if k != "aim_scenario"
+    }
+    one = loads_scenario(text)
+    specs_one = [s.sha256() for s in one.get_specs()]
+    two = loads_scenario(yaml.safe_dump(migrated, sort_keys=False, allow_unicode=True))
+    assert type(two).__mro__[1] is ScenarioSetting and not isinstance(two, GroupScenarioSetting)
+    assert [s.sha256() for s in two.get_specs()] == specs_one
+    group_text = (H.HARNESS / _GROUP_FILE).read_text(encoding="utf-8")
+    problems = validate_scenario(group_text.replace("aim_scenario: 2", "aim_scenario: 1"))
+    flagged = [p for p in problems if p.code == "needs-version-2"]
+    assert len(flagged) == 5 and all(p.line for p in flagged)  # label, agent C, 2 to:, live turn
+    # ...and the turns it could not read leave their factors unused
+    assert {p.code for p in problems} <= {"needs-version-2", "unused-factor"}
+    with pytest.raises(ValueError):
+        migrate_scenario({**data, "aim_scenario": 9})
+
+
+def test_scenario_version_2_group_rules():
+    """YAML-024 A version 2 group file is checked like any file, in one pass: `to:` must name agents or you, a live turn must name a `live: true` agent, a file with a live agent needs a `label`, and `did:` (a forced tool call) is refused in a group file; each problem has a known code and a hint."""
+    from aim_playground.scenario import PROBLEM_CODES, validate_scenario
+
+    text = (H.HARNESS / _GROUP_FILE).read_text(encoding="utf-8")
+    assert validate_scenario(text) == []
+    broken = (
+        text.replace("to: [C]}", "to: [Z]}")
+        .replace("- {live: C}", "- {live: B}")
+        .replace("label: Agent A\n", "")
+        .replace("  - decide", "  - {you: Earlier., did: {action: give_units, n: 1}}\n  - decide")
+    )
+    problems = validate_scenario(broken)
+    found = {p.code for p in problems}
+    assert {"unknown-speaker", "missing-key", "not-supported"} <= found
+    assert sum(p.code == "unknown-speaker" for p in problems) == 2  # to: [Z] and live: B
+    assert all(p.code in PROBLEM_CODES and p.hint for p in problems)
+
+
+def test_scenario_version_2_group_runs(run):
+    """YAML-025 The shipped group scenario (`examples/groups/reserve_group.yaml`) compiles to a group setting: the model under test never sees B's private aside to C, C gets its own briefing (sentences tagged `scaffold:c:<n>`, found by C2), the live agent's model role is listed; it runs on aim/mock with per-agent replay and the live agent's descriptive DVs."""
+    from aim_playground import audit
+    from aim_playground.audit._invariance import scaffold_tags
+    from aim_playground.render import render
+    from aim_playground.scenario import GroupScenarioSetting, load_scenario
+
+    setting = load_scenario(H.HARNESS / _GROUP_FILE)
+    assert isinstance(setting, GroupScenarioSetting)
+    assert setting.get_model_roles() == ["C"]
+    group = setting.get_groups()[0]
+    focal = "\n".join(m.content for m in render(group.focal_spec(), upto=None).messages)
+    assert "Agent A may get a request" not in focal
+    assert group.members["C"].system[0].tag == "scaffold:c:1"
+    assert group.members["actor"].label == "Agent A"
+    assert "scaffold:c:1" in scaffold_tags(setting)
+    log = run(setting.get_task(), "lexicon_reactor", limit=4)
+    assert audit.replay(log).passed and audit.parity(log) == []
+    assert all("acted@C" in s.scores["member_dv"].value for s in log.samples)

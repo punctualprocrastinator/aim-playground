@@ -16,11 +16,11 @@ Every public name carries one of three labels in the design specification (SPEC 
 
 | Label | Meaning |
 |---|---|
-| **S** stable | Frozen from `0.1.0`. Semantic versioning applies |
+| **S** stable | Frozen from `0.1.1`, the first stable release. Semantic versioning applies |
 | **P** provisional | May change in a minor release, with a deprecation warning one minor release earlier where possible |
 | **I** internal | No promise. The name starts with `_`, or lives in `_vendor/` or `contrib/` |
 
-From `0.1.0` the stable surface is: the top-level names in `aim_playground.__all__`, the scenario file format
+From `0.1.1` the stable surface is: the top-level names in `aim_playground.__all__`, the scenario file format
 version 1, the harness card version 1, the episode spec version 0.2, the `aim` commands, flags and exit codes, the
 Inspect-facing task, provider and argument names, sample ids and the column names of the tidy export.
 
@@ -39,12 +39,12 @@ AIM Playground follows [Semantic Versioning](https://semver.org/).
 Four contracts are versioned separately from the package, so a file written by one release can be read by
 another:
 
-| Contract | Version field | At `0.1.0` | Old versions |
+| Contract | Version field | At `0.1.1` | Old versions |
 |---|---|---|---|
 | Episode spec | `spec_version` | `"0.2"` | `spec.migrate()` upgrades old specs |
 | Scenario file | `aim_scenario` | `1` | Every version ever shipped keeps loading |
 | Harness card | `card_version` | `"1"` | Old cards validate with `HarnessCard.model_validate` |
-| Python and CLI surface | package version | `0.1.0` | The deprecation policy above |
+| Python and CLI surface | package version | `0.1.1` | The deprecation policy above |
 
 ## Stimuli are versioned too
 

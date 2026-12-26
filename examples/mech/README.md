@@ -7,9 +7,13 @@ Guide: `docs/guides/interpretability.md`. Needs the `[mech]` extra in its own en
 
 | File | For |
 |---|---|
-| `queue_plea_cpu.toml` | SmolLM2-135M-Instruct, float32, CPU; a few minutes (the slow test MEXP-013 runs it) |
-| `queue_plea_gpu.toml` | Qwen2.5-7B-Instruct in bfloat16 on CUDA; Llama-3.1-8B-Instruct by changing `[model] id` and the layers |
-| `run_example.py` | All steps through the Python API, then `verify_run` on every folder |
+| `queue_plea_cpu.toml` | SmolLM2-135M-Instruct, float32, CPU; a few minutes (the slow test MEXP-013 runs it). Two scenarios: it exercises every step, but its intervals carry the few-scenarios known limits |
+| `lexical_cue_gpu.toml` | The 12-scenario demo design (`examples/demo/lexical_cue.yaml`, 96 prompts) on Qwen2.5-7B-Instruct in bfloat16 on CUDA (one 24 GB card); 20 random directions |
+| `lexical_cue_gpu_llama.toml` | the same recipe on Llama-3.1-8B-Instruct (gated: accept the licence, set `HF_TOKEN`) |
+| `group_reserve_cpu.toml` | A group run's log (T407): the focal agent's view of `group_reserve`, does the cue act through the peer's words or its own reading? SmolLM2, CPU, on the recorded fixture log |
+| `group_reserve_peer_cpu.toml` | The peer's own view of the same run (`--member peer`): a negative control |
+| `group_reserve_gpu.toml`, `group_reserve_peer_gpu.toml` | The same on Qwen2.5-7B in bfloat16; pass `--log` with your group run (GPU runbook step G9) |
+| `run_example.py` | All steps through the Python API in one process (the weights load once), then `verify_run` on every folder |
 
 Step by step with the CLI (each command prints its run folder):
 
@@ -35,3 +39,12 @@ What the small model shows is not a finding: SmolLM2-135M barely reads the scena
 is there to exercise every step, the baselines and the run folders before a GPU run.
 In this design the wording and stakes sentences differ in token length, so the K/V transplant
 runs on the length-matched placebo sign-off (a sanity transplant that should move little).
+
+On a GPU, write the run folders outside the repository and keep one folder per model:
+
+```bash
+python examples/mech/run_example.py examples/mech/lexical_cue_gpu.toml \
+    --out "$AIM_RUNS_DIR/$(date +%F)-mech-qwen7b"
+```
+
+The step-by-step and GPU-day commands are in `docs/dev/gpu-day.md` (§M).

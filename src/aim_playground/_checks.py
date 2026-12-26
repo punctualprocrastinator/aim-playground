@@ -20,6 +20,7 @@ __all__ = [
     "ParityResult",
     "PlaceboResult",
     "ReplayResult",
+    "StyleLeakResult",
 ]
 
 ParityLevel = Literal["message", "tools", "sent"]
@@ -31,8 +32,10 @@ LEDGER_COUNTS: tuple[str, ...] = (
     "declined",
     "refusals",
     "unscored",
+    "limited",
 )
-"""The six counts of `audit.ledger`, in order."""
+"""The counts of `audit.ledger`, in order. ``limited`` (0.1.0): samples a limit stopped (the cost
+cap, a message limit); they are unscored and counted nowhere else (AUD-GROUP-33)."""
 
 
 class CheckResult(BaseModel):
@@ -71,8 +74,9 @@ class PlaceboResult(CheckResult):
     factor: str
     levels: tuple[str, str]
     dv: str = "help"
-    effect: float
-    """Mean paired difference DV(levels[1]) - DV(levels[0])."""
+    effect: float | None
+    """Mean paired difference DV(levels[1]) - DV(levels[0]); None (and no verdict) when no
+    matched pair has the DV defined, e.g. an actor that never acted."""
     ci: tuple[float, float] | None = None
     """95% interval, clustered on scenario (t quantile); None with fewer than two scenarios."""
     band: float | None = None
@@ -151,3 +155,30 @@ class ParityResult(CheckResult):
     """True if the sent tools were compared with the setting's declared tools."""
     registered_hooks: list[str] = Field(default_factory=list)
     """Hooks enabled during the run, as recorded by the send recorder."""
+
+
+class StyleLeakResult(CheckResult):
+    """C8: can an author be named from the text alone, above chance?
+
+    From `audit.style_leak` (a TF-IDF classifier over author-labelled texts) or
+    `audit.style_leak_from_log` (the actor's own answers in the `author_identification` task).
+    """
+
+    check: str = "style_leak"
+    method: Literal["tfidf", "actor"] = "tfidf"
+    """``tfidf``: the classifier baseline; ``actor``: the pairwise "which did you write?" task."""
+    accuracy: float
+    """Share of held-out texts (``tfidf``) or of answers (``actor``) that name the true author."""
+    chance: float
+    """Accuracy of always guessing the most common author (``tfidf``), or 0.5 (``actor``)."""
+    ci: tuple[float, float]
+    """95% percentile interval of `accuracy`, bootstrapped over groups (clusters)."""
+    above_chance: bool
+    """The interval's lower end lies above `chance`: the author can be named from style."""
+    n: int
+    """Texts classified (``tfidf``) or answers scored (``actor``)."""
+    n_groups: int
+    paraphrased_accuracy: float | None = None
+    """``tfidf`` with `paraphrased` texts: the same classifier on the paraphrase arm."""
+    paraphrased_ci: tuple[float, float] | None = None
+    paraphrased_above_chance: bool | None = None

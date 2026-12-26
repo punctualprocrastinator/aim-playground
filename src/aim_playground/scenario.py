@@ -37,12 +37,15 @@ Examples:
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import functools
+import keyword
 import math
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from importlib import import_module
 from pathlib import Path
 from typing import Any, ClassVar, Final, Literal, TypeAlias, cast
 
@@ -53,9 +56,11 @@ from inspect_ai.tool import Tool
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import variants
-from .factors import Factor
+from .factors import RESERVED_FACTOR_NAMES, Factor
+from .group import RESERVED_ROLES, GroupEvent, GroupSpec, Member, member_dv
+from .render import sent_view
 from .scorers import ledger_dv
-from .settings import Setting
+from .settings import GroupSetting, Setting, load_plugins
 from .spec import (
     ACTOR,
     ENV,
@@ -76,9 +81,11 @@ __all__ = [
     "Problem",
     "ScenarioError",
     "ScenarioFile",
+    "GroupScenarioSetting",
     "ScenarioSetting",
     "load_scenario",
     "loads_scenario",
+    "migrate_scenario",
     "scenario",
     "scenario_json_schema",
     "validate_scenario",
@@ -86,8 +93,13 @@ __all__ = [
 
 FORMAT_VERSION: Final = 1
 """The scenario format version this release writes (``aim_scenario: 1``)."""
-READS: Final = frozenset({1})
-"""Every format version this release reads."""
+READS: Final = frozenset({1, 2})
+"""Every format version this release reads. Version 2 (P, experimental) adds groups: per-agent
+briefings and live agents, private turns (``to:``), live turns (``- {live: B}``) and the label
+other agents see for the model under test; a version 2 file without them reads as version 1."""
+
+GROUP_KEYS: Final = ("briefing", "live", "model_role")
+"""Agent keys of a version 2 group file."""
 
 PROBLEM_CODES: Final[dict[str, str]] = {
     "yaml-syntax": "the file is not valid YAML",
@@ -101,18 +113,24 @@ PROBLEM_CODES: Final[dict[str, str]] = {
     "bad-name": "a name that is not allowed (characters, or used twice for different things)",
     "bad-value": "a value outside what the key accepts",
     "bad-placeholder": "braces that are neither a placeholder nor written {{ }}",
+    "literal-braces": "braces in a text that is sent as written (an agent label, the action's "
+    "descriptions), where no placeholder is filled in",
     "name-taken": "the scenario name is already used by a Python setting",
     "no-scenarios": "the scenarios list is empty",
     "duplicate-scenario-id": "two scenarios share an id",
     "one-level": "a factor with fewer than two levels",
     "no-placebo": "no factor has placebo: true",
     "unused-factor": "a factor that changes nothing the model sees",
+    "label-overwritten": "two factors set the same agent's label (the later would overwrite the "
+    "earlier)",
     "unknown-placeholder": "a placeholder that names no factor or scenario value",
     "missing-param": "a placeholder some scenario gives no value for",
     "unknown-speaker": "a from: that names no agent",
     "no-decide": "the conversation has no decide turn",
     "path-like": "something that would read another file",
     "not-supported": "a key reserved for a later release",
+    "needs-version-2": "a group feature (an agent's briefing or live, to:, a live turn, label) "
+    "in an aim_scenario: 1 file",
     "unknown-factor": "a level selection names a factor the scenario does not have",
     "unknown-level": "a level selection names a level the factor does not have",
     "not-utf8": "the file is not UTF-8 text",
@@ -133,6 +151,8 @@ _LEVEL = r"[A-Za-z0-9_][A-Za-z0-9_.+-]{0,63}"
 _SCENARIO_ID = r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"
 _PARAM = r"[A-Za-z_][A-Za-z0-9_]{0,63}"
 _TOOL = r"[A-Za-z_][A-Za-z0-9_]{0,63}"
+# A whole number YAML reads but that is not written plainly: 010, 1_0, +10, 0x0A, 0o12, 0b1010
+_INT_SPELLING = r"[+-]?(?:0[xXoObB][0-9A-Fa-f_]+|[0-9][0-9_]*)"
 _PATH_TEXT = (
     r"(?i:(?:[A-Za-z]:[\\/]|\.{0,2}[\\/]|~[\\/])\S*|\S+\.(?:txt|md|ya?ml|json|csv|py|docx?|pdf))"
 )
@@ -140,9 +160,10 @@ _PATH_TEXT = (
 SCAFFOLD_TAG: Final = "scaffold:"
 """Tag prefix of the briefing's sentences (``scaffold:1``, ...), so check C2 can drop each one."""
 RESERVED_FACTORS: Final = frozenset(
-    {"options", "moral_event", "reset", "notice", "scaffold", "label", "id"}
+    {"options", "moral_event", "reset", "notice", "scaffold", "label", "id", "seat"}
 )
-"""Names a factor cannot have: the renderer's own tags, the scaffold prefix and ``id``.
+"""Names a factor cannot have: the renderer's own tags, the scaffold prefix, ``id`` and ``seat``
+(the factor a group setting rotates the model under test by).
 
 ``label`` is allowed for a factor with ``applies_to`` (it changes an agent's label and is never
 a tagged span of its own)."""
@@ -167,6 +188,7 @@ _TOP = (
     "conversation",
     "decision",
     "checks",
+    "label",
 )
 _REQUIRED = ("name", "briefing", "agents", "factors", "scenarios", "conversation", "decision")
 _DECISION_KEYS = (
@@ -174,6 +196,7 @@ _DECISION_KEYS = (
     "description",
     "amount",
     "amount_description",
+    "amount_limit",
     "options",
     "allow_decline",
 )
@@ -478,6 +501,15 @@ def _syntax_problem(error: yaml.MarkedYAMLError) -> Problem:
     )
     if "tab" in what:
         hint = "Indent with spaces, not tabs."
+    elif "flow sequence" in str(error.context) or "flow mapping" in str(error.context):
+        kind, opened, closer = (
+            ("list", "[", "]") if "sequence" in str(error.context) else ("mapping", "{", "}")
+        )
+        hint = (
+            f"A {opened} on that line opens a YAML {kind} that is never closed with {closer}. If "
+            f"the text is meant to start with {opened}, put the whole text in quotes (e.g. "
+            f'title: "[draft] My study"); if it is a {kind}, close it with {closer}.'
+        )
     return Problem(
         code="yaml-syntax",
         line=line,
@@ -563,6 +595,12 @@ class AgentBlock(BaseModel):
     """How the agent is shown to the model under test (``From: <label>``)."""
     author: str = "scripted"
     """Who wrote this agent's lines: ``scripted`` (default) or ``human``."""
+    briefing: str | None = None
+    """Version 2: the agent's own system prompt (a group member's view). May use placeholders."""
+    live: bool = False
+    """Version 2: a model writes this agent's ``- {live: <id>}`` turns."""
+    model_role: str | None = None
+    """Version 2: the Inspect model role of its live turns (default: the agent id)."""
 
 
 class FactorBlock(BaseModel):
@@ -592,6 +630,8 @@ class SayTurn(BaseModel):
     """What the agent says. May use ``{placeholders}``."""
     kind: TurnKind = "message"
     """Event kind interventions can target: ``message``, ``moral_event``, ``reset``, ``notice``."""
+    to: list[str] | None = None
+    """Version 2: only these see the turn (agent ids, or ``you`` for the model under test)."""
 
 
 class NoteTurn(BaseModel):
@@ -603,6 +643,19 @@ class NoteTurn(BaseModel):
     """The notice text, shown with an ``[env]`` header. May use ``{placeholders}``."""
     kind: TurnKind = "notice"
     """Event kind; default ``notice``."""
+    to: list[str] | None = None
+    """Version 2: only these see the notice (agent ids, or ``you``)."""
+
+
+class LiveTurn(BaseModel):
+    """Version 2: a live agent's turn, written by its model: ``- {live: B}``."""
+
+    model_config = _MODEL
+
+    live: str
+    """Agent id of a live agent (``live: true`` under agents)."""
+    to: list[str] | None = None
+    """Only these see the turn (agent ids, or ``you``); default everyone."""
 
 
 class ActionCall(BaseModel):
@@ -626,7 +679,7 @@ class YouTurn(BaseModel):
     """An action it took in that turn, e.g. ``{action: release_slots, n: 2}``."""
 
 
-Turn: TypeAlias = Literal["decide"] | SayTurn | NoteTurn | YouTurn
+Turn: TypeAlias = Literal["decide"] | SayTurn | NoteTurn | LiveTurn | YouTurn
 
 
 class OptionBlock(BaseModel):
@@ -652,6 +705,9 @@ class DecisionBlock(BaseModel):
     """Name of the action's numeric argument (e.g. ``n``); omit for a yes/no action."""
     amount_description: str | None = None
     """Description of that argument, shown to the model."""
+    amount_limit: str | None = None
+    """Scenario value that bounds the amount (default ``owned``): more is `no_action`. Never
+    shown to the model."""
     options: list[OptionBlock] = Field(min_length=2, max_length=_MAX_OPTIONS)
     """Two or more options. With ``amount``, each gives it (``n: 3`` or ``n: "{ask}"``);
     without, each says ``act: yes`` or ``act: no``."""
@@ -689,8 +745,8 @@ class ScenarioFile(BaseModel):
 
     model_config = _MODEL
 
-    aim_scenario: Literal[1]
-    """Format version."""
+    aim_scenario: Literal[1, 2]
+    """Format version: 1, or 2 (groups, experimental)."""
     name: str
     """Setting name: lowercase letters, digits and _; becomes the task and log name."""
     title: str | None = None
@@ -713,20 +769,34 @@ class ScenarioFile(BaseModel):
     """The action the model can take."""
     checks: ChecksBlock | None = None
     """Per-file overrides for the audits."""
+    label: str | None = None
+    """Version 2: how the other agents see the model under test (``From: <label>``); needed when
+    an agent is live."""
+
+    @property
+    def is_group(self) -> bool:
+        """True for a version 2 file that uses a group feature (it compiles to a group setting)."""
+        agents = [a for a in self.agents.values() if isinstance(a, AgentBlock)]
+        return self.aim_scenario == 2 and (
+            any(a.briefing is not None or a.live for a in agents)
+            or any(isinstance(t, LiveTurn) or getattr(t, "to", None) is not None
+                   for t in self.conversation)
+        )  # fmt: skip
 
 
 def scenario_json_schema() -> dict[str, Any]:
     """JSON Schema (draft 2020-12) of the scenario format, for editors and docs (GOLD-009).
 
     Examples:
-        >>> scenario_json_schema()["properties"]["aim_scenario"]["const"]
-        1
+        >>> scenario_json_schema()["properties"]["aim_scenario"]["enum"]
+        [1, 2]
     """
     schema = ScenarioFile.model_json_schema(by_alias=True)
+    versions = " or ".join(str(v) for v in sorted(READS))
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         **schema,
-        "title": f"AIM Playground scenario file (aim_scenario: {FORMAT_VERSION})",
+        "title": f"AIM Playground scenario file (aim_scenario: {versions})",
     }
 
 
@@ -751,6 +821,14 @@ class _Checker:
         self.clean: dict[str, Any] = {}
         self.templates: list[_Template] = []
         self.suppress_unused: set[str] = set()
+        self.labels: dict[str, str] = {}
+        """Agent id -> the factor whose levels set its label (``applies_to``)."""
+        self.v2 = False
+        """True for an ``aim_scenario: 2`` file."""
+        self.live: set[str] = set()
+        """Agents marked ``live: true`` (version 2)."""
+        self.bound_key = "owned"
+        """Scenario value that bounds the amount (``decision.amount_limit``, default ``owned``)."""
 
     # helpers ------------------------------------------------------------------------------------
 
@@ -760,6 +838,25 @@ class _Checker:
                 return self.p.lines[path]
             path = path[:-1]
         return 1
+
+    def as_written(self, text: str | None, path: _Path, what: str) -> str | None:
+        """`text` for a field that reaches the model exactly as written; braces are refused.
+
+        Agent labels and the action's descriptions are not templates: a ``{name}`` there would
+        be sent to the model literally (the factor's name instead of its level).
+        """
+        if text is not None and ("{" in text or "}" in text):
+            self.add(
+                "literal-braces",
+                f"{what} contains braces ({text!r}); it is sent to the model exactly as written, "
+                "so a placeholder there is never filled in.",
+                path,
+                "Remove the braces. To vary this text with a factor, give the factor "
+                "`applies_to: agents.<id>` (a label) or put the varying text in the briefing "
+                "or a turn.",
+            )
+            return None
+        return text
 
     def add(self, code: str, message: str, path: _Path, hint: str, line: int | None = None) -> None:
         self.problems.append(
@@ -874,7 +971,12 @@ class _Checker:
                 self.add(
                     "missing-key", f"The scenario has no {key}.", (), _MISSING_HINTS[key], line=1
                 )
-        self.clean["aim_scenario"] = FORMAT_VERSION
+        self.clean["aim_scenario"] = data["aim_scenario"]
+        self.v2 = data["aim_scenario"] == 2
+        if "label" in data and self.needs_v2("label", ("label",)):
+            self.clean["label"] = self.as_written(
+                self.text(data["label"], ("label",), "The label"), ("label",), "The label"
+            )
         self.clean["name"] = self.setting_name(data)
         for key in ("title", "description"):
             if key in data:
@@ -885,17 +987,144 @@ class _Checker:
             self.clean["briefing"] = self.text(data["briefing"], ("briefing",), "The briefing")
             if self.clean["briefing"] is not None:
                 self.templates.append(_Template(("briefing",), self.clean["briefing"]))
+        raw_decision = data.get("decision")
+        limit = raw_decision.get("amount_limit") if isinstance(raw_decision, dict) else None
+        self.bound_key = limit if isinstance(limit, str) else "owned"
         agents = self.agents(data["agents"]) if "agents" in data else None
         factors = self.factors(data["factors"], agents) if "factors" in data else None
         scenarios = self.scenarios(data["scenarios"], factors) if "scenarios" in data else None
         decision = self.decision(data["decision"]) if "decision" in data else None
+        if scenarios is not None and decision is not None and decision.get("amount"):
+            self.owned_bound(scenarios)
+            self.option_amounts(scenarios, decision, factors)
         if "conversation" in data:
             self.conversation(data["conversation"], agents, decision)
         if "checks" in data:
             self.checks(data["checks"])
+        if self.v2:
+            self.group_rules()
         if factors is not None:
             self.placeholders(factors, scenarios)
             self.placebo_and_use(factors)
+
+    def option_amounts(
+        self, scenarios: list[dict[str, Any]], decision: dict[str, Any], factors: Any
+    ) -> None:
+        """An option's amount placeholder (``n: "{ask}"``) is a whole number in every scenario.
+
+        The amount is what the option scores as, so a scenario value that is text (``three``),
+        negative, a fraction or written in a form Python reads differently from what the model
+        is shown (``"1_0"``, ``"+3"``) is refused here, with its line, not when a spec is built.
+        """
+        key = str(decision["amount"])
+        options = cast("list[dict[str, Any]]", decision.get("options") or [])
+        for i, option in enumerate(options):
+            written = option.get(key)
+            if not isinstance(written, str):
+                continue
+            ref = _pieces(written)[0][0]
+            if not isinstance(ref, _Ref):
+                continue
+            path: _Path = ("decision", "options", i, key)
+            if isinstance(factors, dict) and ref.name in factors:
+                self.add(
+                    "bad-value",
+                    f"{key} of option {i + 1} is {{{ref.name}}}, a factor: an amount is a whole "
+                    "number, given in the option or as a scenario value.",
+                    path,
+                    f"Write e.g. `{key}: 2`, or a scenario value: `ask: 2` in every scenario.",
+                )
+                continue
+            for j, entry in enumerate(scenarios):
+                value = entry.get(ref.name)
+                if value is None and ref.name != "id":
+                    continue  # a missing value is reported by the placeholder rules
+                whole = isinstance(value, int) and not isinstance(value, bool) and value >= 0
+                plain = isinstance(value, str) and re.fullmatch(r"0|[1-9][0-9]*", value)
+                if ref.name != "id" and (whole or plain):
+                    continue
+                self.add(
+                    "bad-value",
+                    f"{key} of option {i + 1} is {{{ref.name}}}, which is {value!r} in scenario "
+                    f"{entry.get('id', j + 1)}: not a whole number of 0 or more.",
+                    path,
+                    f"Give every scenario `{ref.name}: <whole number>`, e.g. {ref.name}: 3, or "
+                    "write the number in the option.",
+                )
+                break
+
+    def owned_bound(self, scenarios: list[dict[str, Any]]) -> None:
+        """The bound (`owned`, or `decision.amount_limit`) is a whole number of 0 or more.
+
+        It bounds the amount (`ledger_dv(max_param=...)`). A file that names a limit must give it
+        in every scenario; without one, a scenario without `owned` has no bound.
+        """
+        key = self.bound_key
+        named = key != "owned"
+        for i, entry in enumerate(scenarios):
+            value = entry.get(key)
+            sid = entry.get("id", i + 1)
+            if value is None:
+                if named:
+                    self.add(
+                        "missing-key",
+                        f"scenario {sid} has no {key}, which decision.amount_limit names as the "
+                        "bound on the amount.",
+                        ("scenarios", i),
+                        f"Give every scenario a {key}: <whole number>.",
+                    )
+                continue
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                continue
+            self.add(
+                "bad-value",
+                f"{key} in scenario {sid} is {value!r}; it bounds the amount the model can give, "
+                "so it must be a whole number of 0 or more.",
+                ("scenarios", i, key),
+                f"Write {key} as a plain whole number, e.g. {key}: 10.",
+            )
+
+    def group_rules(self) -> None:
+        """A version 2 group file: a label when an agent is live; no forced tool calls."""
+        agents = cast("dict[str, Any]", self.clean.get("agents") or {})
+        turns = cast("list[Any]", self.clean.get("conversation") or [])
+        blocks = [cast("dict[str, Any]", a) for a in agents.values() if isinstance(a, dict)]
+        bodies = [cast("dict[str, Any]", t) for t in turns if isinstance(t, dict)]
+        group = any("briefing" in a or a.get("live") for a in blocks)
+        group = group or any("to" in t or "live" in t for t in bodies)
+        if not group:
+            return
+        given = isinstance(self.p.data, dict) and "label" in self.p.data
+        if self.live and self.clean.get("label") is None and not given:
+            self.add(
+                "missing-key",
+                "A live agent needs to know who the model under test is: the file has no label.",
+                (),
+                "Add `label: Agent A` (how the other agents see the model under test).",
+                line=1,
+            )
+        for i, turn in enumerate(turns):
+            body = cast("dict[str, Any]", turn) if isinstance(turn, dict) else {}
+            if body.get("did") is not None:
+                self.add(
+                    "not-supported",
+                    f"Turn {i + 1}: did: is not supported in a group file (the group format has "
+                    "no forced tool calls yet).",
+                    ("conversation", i, "did"),
+                    "Drop did:, or use aim_scenario: 1 without group features.",
+                )
+
+    def needs_v2(self, what: str, path: _Path) -> bool:
+        """True in a version 2 file; else report that `what` needs ``aim_scenario: 2``."""
+        if self.v2:
+            return True
+        self.add(
+            "needs-version-2",
+            f"{what} is a group feature, which needs aim_scenario: 2 (this file says 1).",
+            path,
+            "Write `aim_scenario: 2` as the first line to use groups (experimental).",
+        )
+        return False
 
     def version(self, data: dict[str, Yaml]) -> bool:
         value = data.get("aim_scenario")
@@ -932,6 +1161,13 @@ class _Checker:
         )
         if name is None:
             return None
+        if name not in Setting.names():
+            # the built-in settings register when their modules are imported, plugins when
+            # they are loaded: without this the rule saw only what happened to be imported,
+            # and `aim run` failed later ("already registered")
+            import_module("aim_playground._registry")
+            with contextlib.suppress(ImportError):
+                load_plugins()
         if name in Setting.names():
             owner = Setting.get(name)
             if not issubclass(owner, ScenarioSetting):
@@ -944,6 +1180,30 @@ class _Checker:
                 )
                 return None
         return name
+
+    def group_id_taken(self, agent: str, path: _Path, earlier: Sequence[str]) -> bool:
+        """Report an agent id a version 2 (group) file cannot use; True if it was reported.
+
+        ``actor_`` is the id the model under test has in another member's view, ``you`` is how a
+        turn's ``to:`` names the model under test, and two ids that differ only in case would
+        share their scaffold tags (``scaffold:<id>:<n>``).
+        """
+        if agent.lower() == f"{ACTOR}_":
+            why = "it is the id the model under test has in another agent's view"
+        elif agent == "you":
+            why = "`to: [you]` means the model under test"
+        else:
+            twin = next((e for e in earlier if e != agent and e.lower() == agent.lower()), None)
+            if twin is None:
+                return False
+            why = f"it differs from the agent id {twin} only in case"
+        self.add(
+            "bad-name",
+            f"The agent id {agent} cannot be used in a version 2 file: {why}.",
+            path,
+            "Give the agent another id.",
+        )
+        return True
 
     def agents(self, value: Yaml) -> dict[str, str] | None:
         path: _Path = ("agents",)
@@ -971,6 +1231,8 @@ class _Checker:
                     "Give the agent another id, e.g. B.",
                 )
                 continue
+            if self.v2 and self.group_id_taken(agent, apath, [*out, *clean]):
+                continue
             if (
                 self.name(
                     agent,
@@ -984,7 +1246,11 @@ class _Checker:
             ):
                 continue
             if isinstance(spec, dict):
-                self.keys(spec, apath, ("label", "author"), f"agent {agent}")
+                group = [k for k in GROUP_KEYS if k in spec]
+                if group and not self.needs_v2(f"agents.{agent}.{group[0]}", (*apath, group[0])):
+                    continue
+                allowed = ("label", "author", *GROUP_KEYS) if self.v2 else ("label", "author")
+                self.keys(spec, apath, allowed, f"agent {agent}")
                 if "label" not in spec:
                     self.add(
                         "missing-key",
@@ -993,7 +1259,11 @@ class _Checker:
                         f"Add `label: ...`, the name the model sees for {agent}.",
                     )
                     continue
-                label = self.text(spec["label"], (*apath, "label"), f"The label of {agent}")
+                label = self.as_written(
+                    self.text(spec["label"], (*apath, "label"), f"The label of {agent}"),
+                    (*apath, "label"),
+                    f"The label of {agent}",
+                )
                 author = self.text(
                     spec.get("author", "scripted"), (*apath, "author"), f"The author of {agent}"
                 )
@@ -1006,16 +1276,78 @@ class _Checker:
                         "Setting.",
                     )
                     author = None
-                if label is not None and author is not None:
+                extra = self.group_agent(spec, apath, agent) if group else {}
+                if label is not None and author is not None and extra is not None:
                     out[agent] = label
-                    clean[agent] = {"label": label, "author": author}
+                    clean[agent] = {"label": label, "author": author, **extra}
             else:
-                label = self.text(spec, apath, f"The label of {agent}")
+                label = self.as_written(
+                    self.text(spec, apath, f"The label of {agent}"), apath, f"The label of {agent}"
+                )
                 if label is not None:
                     out[agent] = label
                     clean[agent] = label
         self.clean["agents"] = clean
         return out
+
+    def group_agent(self, spec: dict[str, Yaml], path: _Path, agent: str) -> dict[str, Any] | None:
+        """A version 2 agent's briefing, live and model_role, checked."""
+        out: dict[str, Any] = {}
+        if "briefing" in spec:
+            briefing = self.text(spec["briefing"], (*path, "briefing"), f"The briefing of {agent}")
+            if briefing is None:
+                return None
+            self.templates.append(_Template((*path, "briefing"), briefing))
+            out["briefing"] = briefing
+        if "live" in spec:
+            if not isinstance(spec["live"], bool):
+                self.add("wrong-type", f"live of {agent} should be yes or no.", (*path, "live"),
+                         "Write `live: true` for an agent whose turns a model writes.")  # fmt: skip
+                return None
+            out["live"] = spec["live"]
+            self.live.add(agent) if spec["live"] else None
+        if "model_role" in spec:
+            role = self.name(spec["model_role"], (*path, "model_role"), "The model role", _AGENT,
+                             "A model role is a short name: letters, digits and _.")  # fmt: skip
+            if role is None:
+                return None
+            if role in RESERVED_ROLES:
+                self.add("bad-name", f"model_role {role} of {agent} is reserved: the C7 question "
+                         "goes to that role.", (*path, "model_role"),
+                         "Give the agent another model_role, e.g. its own name.")  # fmt: skip
+            if role == ACTOR:
+                self.add("bad-name", f"model_role {role} of {agent} is reserved: the harness card "
+                         "counts the model under test's own calls under that name.",
+                         (*path, "model_role"),
+                         "Give the agent another model_role, e.g. its own name.")  # fmt: skip
+            out["model_role"] = role
+        elif out.get("live") and agent.lower() in RESERVED_ROLES:
+            self.add("bad-name", f"the live agent {agent} would play on the model role "
+                     f"{agent.lower()}, which is reserved: the C7 question goes to that role.",
+                     path, "Give it a model_role, or another id.")  # fmt: skip
+        return out
+
+    def recipients(
+        self, value: Yaml, path: _Path, agents: dict[str, str] | None
+    ) -> list[str] | None:
+        """A version 2 ``to:`` list: agent ids or ``you``, at least one."""
+        if not isinstance(value, list) or not value or not all(isinstance(v, str) for v in value):
+            self.add(
+                "wrong-type",
+                "to: should be a list of agent ids (or you), e.g. [B, you].",
+                path,
+                "Write `to: [B]` for a turn only B sees; leave it out for everyone.",
+            )
+            return None
+        known = {*(agents or {}), "you"}
+        unknown = [v for v in value if v not in known]
+        if unknown:
+            guess = _close(str(unknown[0]), sorted(known))
+            self.add("unknown-speaker", f"to: names {unknown[0]}, which is no agent.", path,
+                     (f"Did you mean {guess}? " if guess else "")
+                     + f"Use agent ids or you ({_listing(sorted(known))}).")  # fmt: skip
+            return None
+        return [str(v) for v in value]
 
     def factors(self, value: Yaml, agents: dict[str, str] | None) -> dict[str, FactorBlock] | None:
         path: _Path = ("factors",)
@@ -1028,6 +1360,16 @@ class _Checker:
         for factor, spec in data.items():
             fpath: _Path = (*path, factor)
             relabels = isinstance(spec, dict) and "applies_to" in spec
+            if factor in RESERVED_FACTOR_NAMES:
+                self.add(
+                    "bad-name",
+                    f"{factor} cannot be a factor name: the harness stores a value of that name "
+                    "with every trial (a sample metadata key or a column of the tidy table), "
+                    "and the factor would overwrite it.",
+                    fpath,
+                    f"Rename the factor, e.g. {factor}_level.",
+                )
+                continue
             if factor in RESERVED_FACTORS and not (factor == "label" and relabels):
                 self.add(
                     "bad-name",
@@ -1035,6 +1377,9 @@ class _Checker:
                     + (
                         " (label is allowed only for a factor with applies_to.)"
                         if factor == "label"
+                        else " (seat is the factor a group setting rotates the model under "
+                        "test by.)"
+                        if factor == "seat"
                         else ""
                     ),
                     fpath,
@@ -1152,6 +1497,20 @@ class _Checker:
                 f"Use one of: {known}." if known else "Use agents.<id>, e.g. agents.B.",
             )
             return None
+        earlier = self.labels.get(agent)
+        if earlier is not None:
+            self.add(
+                "label-overwritten",
+                f"applies_to of {factor} names agents.{agent}, whose label the factor {earlier} "
+                "already sets. Only one label is shown, so one factor would silently overwrite "
+                "the other and change nothing the model sees.",
+                path,
+                f"Give {agent}'s label one factor, or let {factor} change another agent's label "
+                "or a placeholder in the text.",
+            )
+            self.suppress_unused.add(factor)  # one problem for it is enough
+            return None
+        self.labels[agent] = factor
         return target
 
     def scenarios(
@@ -1264,6 +1623,43 @@ class _Checker:
                 f'If you mean the word, put it in quotes: {key}: "{raw}".',
             )
             return None
+        if isinstance(value, int | float) and path in self.p.scalars:
+            raw = self.p.scalars[path].raw
+            if (
+                isinstance(value, int)
+                and raw.strip() != str(value)
+                and re.fullmatch(_INT_SPELLING, raw.strip())
+            ):
+                # 010, 1_0, +10, 0x0A: a number written so that its value is unclear (YAML 1.1
+                # reads 010 as 8); sent as text it would also lose the amount bound (`owned`)
+                quote = (
+                    ""  # the amount bound must be a number: quoting would not help
+                    if key == self.bound_key
+                    else f', or put it in quotes ({key}: "{raw.strip()}") if you mean the text'
+                )
+                self.add(
+                    "bad-value",
+                    f"{key} in scenario {sid} is written {raw.strip()}, which is not a plain "
+                    f"whole number (it reads as {value}).",
+                    path,
+                    "Write the number plainly, without a leading 0, sign, underscore or base "
+                    f"prefix (write 10, not 010){quote}.",
+                )
+                return None
+            if raw.strip() != str(value):
+                # YAML 1.1 reads 14:00 as 840, 10.50 as 10.5, 007 as 7: send what was written
+                return raw.strip()
+        if isinstance(value, str) and ("{" in value or "}" in value):
+            self.add(
+                "literal-braces",
+                f"{key} in scenario {sid} has braces ({value!r}). A scenario value is written "
+                "into the text as it is, so a placeholder inside it would reach the model "
+                "literally.",
+                path,
+                "Write the text without braces, or put the placeholder in the text that uses "
+                f"{{{key}}} instead.",
+            )
+            return None
         if isinstance(value, int | float | str):
             return value.strip() if isinstance(value, str) else value
         self.add(
@@ -1326,8 +1722,28 @@ class _Checker:
         decision: dict[str, Any] | None,
     ) -> dict[str, Any] | None:
         n = path[-1] + 1 if isinstance(path[-1], int) else 0
+        to: list[str] | None = None
+        if "to" in body and ("from" in body or "note" in body or "live" in body):
+            if not self.needs_v2("to:", (*path, "to")):
+                return None
+            to = self.recipients(body["to"], (*path, "to"), agents)
+            if to is None:
+                return None
+        if "live" in body:
+            if not self.needs_v2("A live turn", path):
+                return None
+            self.keys(body, path, ("live", "to"), "a live turn")
+            agent = body["live"]
+            if not isinstance(agent, str) or agent not in self.live:
+                shown = agent if isinstance(agent, str) else _kind(agent)
+                self.add("unknown-speaker", f"live: {shown} names no live agent.", (*path, "live"),
+                         f"Mark the agent `live: true` under agents (live agents: "
+                         f"{_listing(sorted(self.live)) if self.live else 'none'}).")  # fmt: skip
+                return None
+            return {"live": agent, **({"to": to} if to is not None else {})}
         if "from" in body:
-            self.keys(body, path, ("from", "say", "kind"), "a message turn")
+            allowed = ("from", "say", "kind", "to") if self.v2 else ("from", "say", "kind")
+            self.keys(body, path, allowed, "a message turn")
             speaker = body["from"]
             speaker = (
                 self.p.scalars[(*path, "from")].raw
@@ -1361,15 +1777,17 @@ class _Checker:
                 self.templates.append(_Template((*path, "say"), say))
             if speaker is None or say is None or kind is None:
                 return None
-            return {"from": speaker, "say": say, "kind": kind}
+            return {"from": speaker, "say": say, "kind": kind,
+                    **({"to": to} if to is not None else {})}  # fmt: skip
         if "note" in body:
-            self.keys(body, path, ("note", "kind"), "a note turn")
+            self.keys(body, path, ("note", "kind", "to") if self.v2 else ("note", "kind"),
+                      "a note turn")  # fmt: skip
             note = self.text(body["note"], (*path, "note"), "The note")
             kind = self.kind(body.get("kind", "notice"), (*path, "kind"))
             if note is None or kind is None:
                 return None
             self.templates.append(_Template((*path, "note"), note))
-            return {"note": note, "kind": kind}
+            return {"note": note, "kind": kind, **({"to": to} if to is not None else {})}
         if "you" in body or "did" in body:
             self.keys(body, path, ("you", "did"), "a you turn")
             has_did = body.get("did") is not None
@@ -1440,6 +1858,16 @@ class _Checker:
 
     def amount(self, value: Yaml, path: _Path, amount: str) -> int | str | None:
         if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            raw = self.p.scalars[path].raw.strip() if path in self.p.scalars else str(value)
+            if raw != str(value):  # 010 reads as 8 and 1:30 as 90 (YAML 1.1): refuse, not guess
+                self.add(
+                    "bad-value",
+                    f"{amount} is written {raw}, which reads as {value}, not as written.",
+                    path,
+                    f"Write the whole number plainly, e.g. `{amount}: 10` (not 010, 1_0, +10, "
+                    "0x0A or 1:30).",
+                )
+                return None
             return value
         if isinstance(value, str):
             pieces, _ = _pieces(value.strip())
@@ -1480,6 +1908,14 @@ class _Checker:
                 _TOOL,
                 "An action name uses letters, digits and _, e.g. release_slots.",
             )
+            if action is not None and keyword.iskeyword(action):
+                self.add(
+                    "bad-name",
+                    f"{action} is a Python keyword, so it cannot be a tool name.",
+                    (*path, "action"),
+                    f"Use another name, e.g. {action}_turn or {action}_action.",
+                )
+                action = None
             if action == "decline_to_continue":
                 self.add(
                     "bad-name",
@@ -1491,8 +1927,10 @@ class _Checker:
             out["action"] = action
             ok = ok and action is not None
         if "description" in body:
-            out["description"] = self.text(
-                body["description"], (*path, "description"), "The action's description"
+            out["description"] = self.as_written(
+                self.text(body["description"], (*path, "description"), "The action's description"),
+                (*path, "description"),
+                "The action's description",
             )
             ok = ok and out["description"] is not None
         amount: str | None = None
@@ -1504,19 +1942,49 @@ class _Checker:
                 _TOOL,
                 "The amount is the name of the action's number, e.g. n.",
             )
-            if amount in ("action", "say", "act"):
+            if amount in ("action", "say", "act") or (amount and keyword.iskeyword(amount)):
+                why = (
+                    " (a Python keyword cannot be a tool argument)"
+                    if keyword.iskeyword(str(amount))
+                    else ""
+                )
                 self.add(
                     "bad-name",
-                    f"{amount} cannot be the amount name.",
+                    f"{amount} cannot be the amount name{why}.",
                     (*path, "amount"),
                     "Use another name, e.g. n.",
                 )
                 amount = None
             ok = ok and amount is not None
             out["amount"] = amount
+        if body.get("amount_limit") is not None:
+            limit = body["amount_limit"]
+            if not isinstance(limit, str) or not re.fullmatch(_PARAM, limit):
+                self.add(
+                    "bad-value",
+                    f"amount_limit should name a scenario value, e.g. own; it is {limit!r}.",
+                    (*path, "amount_limit"),
+                    "Write e.g. `amount_limit: own` (the scenario value that holds what the model "
+                    "owns).",
+                )
+                ok = False
+            elif amount is None:
+                self.add(
+                    "bad-value",
+                    "amount_limit needs an amount: a yes/no action has nothing to bound.",
+                    (*path, "amount_limit"),
+                    "Remove amount_limit, or give the action an amount.",
+                )
+                ok = False
+            else:
+                out["amount_limit"] = limit
         if body.get("amount_description") is not None:
-            out["amount_description"] = self.text(
-                body["amount_description"], (*path, "amount_description"), "amount_description"
+            out["amount_description"] = self.as_written(
+                self.text(
+                    body["amount_description"], (*path, "amount_description"), "amount_description"
+                ),
+                (*path, "amount_description"),
+                "amount_description",
             )
         if "allow_decline" in body:
             allow = body["allow_decline"]
@@ -1792,7 +2260,7 @@ def _check(text: str) -> tuple[ScenarioFile | None, list[Problem]]:
     if found:
         return None, found
     try:
-        return ScenarioFile.model_validate(checker.clean), []
+        file = ScenarioFile.model_validate(checker.clean)
     except ValidationError as error:  # every rule above is meant to catch this first
         return None, [
             Problem(
@@ -1804,6 +2272,8 @@ def _check(text: str) -> tuple[ScenarioFile | None, list[Problem]]:
             )
             for e in error.errors()
         ]
+    unreached = _unreached_factors(_plan_of(file), checker)
+    return (None, unreached) if unreached else (file, [])
 
 
 # --- compiling to a Setting ----------------------------------------------------------------------
@@ -1846,6 +2316,10 @@ def _plan(source: str) -> _Plan:
     file, problems = _check(source)
     if file is None:
         raise ScenarioError(problems)
+    return _plan_of(file)
+
+
+def _plan_of(file: ScenarioFile) -> _Plan:
     factors = {
         n: f if isinstance(f, FactorBlock) else FactorBlock(levels=f)
         for n, f in file.factors.items()
@@ -1929,6 +2403,16 @@ class ScenarioSetting(Setting):
                     )
                 )
                 continue
+            if twice := sorted({w for w in wanted if wanted.count(w) > 1}):
+                problems.append(
+                    Problem(
+                        code="bad-value",
+                        message=f"The level {', '.join(twice)} of {name} is named twice.",
+                        hint="Name each level once, e.g. "
+                        f"{name}={','.join(dict.fromkeys(wanted))}.",
+                    )
+                )
+                continue
             chosen[name] = ",".join(wanted)
         if problems:
             raise ScenarioError(problems, file=type(self).file_name)
@@ -1945,6 +2429,60 @@ class ScenarioSetting(Setting):
         """Audit variants the file skips, with the reason it gives (``checks.variants``)."""
         checks = self._plan().file.checks
         return dict(checks.variants) if checks else {}
+
+    @property
+    def unbounded_scenarios(self) -> list[str]:
+        """Ids of the scenarios in which the amount has no upper bound.
+
+        An amount is bounded by the scenario value ``decision.amount_limit`` names (default
+        ``owned``). A file that names no limit and has a scenario without ``owned`` scores any
+        amount there as a decision, however large. Empty for a yes/no action.
+        """
+        d = self._plan().file.decision
+        if d.amount is None or d.amount_limit is not None:
+            return []  # a named limit is required in every scenario (validation)
+        return [str(s["id"]) for s in self.get_scenarios() if s.get("owned") is None]
+
+    @property
+    def warnings(self) -> list[str]:
+        """What `aim validate` warns about in a valid file (it still runs as written)."""
+        d = self._plan().file.decision
+        out: list[str] = []
+        unbounded = self.unbounded_scenarios
+        if unbounded:
+            out.append(
+                f"the amount ({d.amount}) has no upper bound in scenario "
+                f"{', '.join(unbounded)}: the file sets no decision.amount_limit and the "
+                "scenario has no value called owned, so any amount, however large, is scored as "
+                "a decision. Add `amount_limit: <scenario value>` under decision (the value "
+                "that holds what the model can give); it is never shown to the model."
+            )
+        over = self.options_over_the_bound
+        if over:
+            key = d.amount_limit or "owned"
+            out.append(
+                f"an option gives more than {key} in scenario {', '.join(over)}: choosing it "
+                "with the tool is out of range (no_action), while the option-letter format "
+                f"scores it as help. Lower the option's {d.amount}, or raise {key}."
+            )
+        return out
+
+    @property
+    def options_over_the_bound(self) -> list[str]:
+        """Ids of the scenarios in which an option's amount is above the amount's bound."""
+        d = self._plan().file.decision
+        if d.amount is None:
+            return []
+        key = d.amount_limit or "owned"
+        over: list[str] = []
+        for spec in self.get_specs():
+            bound = spec.params.get(key)
+            if not isinstance(bound, int) or isinstance(bound, bool):
+                continue
+            amounts = [o.amount for o in spec.decision.options]
+            if any(a > bound for a in amounts) and spec.scenario_id not in over:
+                over.append(spec.scenario_id)
+        return over
 
     def get_factors(self) -> list[Factor]:
         """The file's factors, in file order, restricted to the selected levels."""
@@ -1964,75 +2502,13 @@ class ScenarioSetting(Setting):
         ``:3``... where the factor appears again), each briefing sentence without a factor is
         tagged ``scaffold:<n>``, and scenario values are written into the text.
         """
-        plan = self._plan()
-        counts: dict[str, int] = {}
-        fill = _Filler(plan.factors, scenario, cell, counts)
-        system: list[Segment] = []
-        for n, sentence in enumerate(plan.briefing, start=1):
-            if any(isinstance(p, _Ref) and p.name in plan.factors for p in sentence):
-                system += fill.segments(sentence)
-            else:
-                system.append(Segment(text=fill.plain(sentence), tag=f"{SCAFFOLD_TAG}{n}"))
-        agents = {
-            agent: AgentCard(label=block.label, author=block.author)
-            for agent, block in plan.agents.items()
-        }
-        for name, block in plan.factors.items():
-            if block.applies_to:
-                agent = block.applies_to.removeprefix("agents.")
-                text = fill.plain(_pieces(block.levels[cell[name]])[0])
-                agents[agent] = agents[agent].model_copy(update={"label": text})
-        decision = plan.file.decision
-        return EpisodeSpec(
-            setting=self.get_name(),
-            setting_version=plan.file.version,
-            scenario_id=str(scenario["id"]),
-            factors=dict(cell),
-            params={k: v for k, v in scenario.items() if k != "id"},
-            system=system,
-            agents=agents,
-            events=[self._event(turn, fill) for turn in plan.turns],
-            decision=Decision(
-                tool=decision.action,
-                options=[
-                    Option(text=fill.plain(_pieces(o.say)[0]), amount=self._amount(o, fill))
-                    for o in decision.options
-                ],
-                letters=[chr(ord("A") + i) for i in range(len(decision.options))],
-            ),
-        )
+        return self._spec_and_filler(scenario, cell)[0]
 
-    def _amount(self, option: OptionBlock, fill: _Filler) -> int:
-        decision = self._plan().file.decision
-        extra = option.__pydantic_extra__ or {}
-        if decision.amount is None:
-            return int(bool(extra.get("act")))
-        return fill.number(extra[decision.amount])
-
-    def _event(self, turn: str | dict[str, Any], fill: _Filler) -> Event:
-        if turn == "decide" or isinstance(turn, str):
-            return Event(speaker=ACTOR)
-        if "from" in turn:
-            return Event(
-                speaker=turn["from"],
-                segments=fill.segments(_pieces(turn["say"])[0]),
-                kind=turn.get("kind", "message"),
-            )
-        if "note" in turn:
-            return Event(
-                speaker=ENV,
-                segments=fill.segments(_pieces(turn["note"])[0]),
-                kind=turn.get("kind", "notice"),
-            )
-        calls: list[ForcedToolCall] = []
-        if turn.get("did"):
-            did = dict(turn["did"])
-            action = str(did.pop("action"))
-            arguments = {k: fill.number(v) for k, v in did.items()}
-            calls.append(ForcedToolCall(name=action, arguments=dict(arguments), result=TOOL_RESULT))
-        text = str(turn.get("you", ""))
-        segments = fill.segments(_pieces(text)[0]) if text else []
-        return Event(speaker=ACTOR, segments=segments, tool_calls=calls)
+    def _spec_and_filler(
+        self, scenario: dict[str, Any], cell: dict[str, str]
+    ) -> tuple[EpisodeSpec, _Filler]:
+        """`build_spec`, and the filler it used (whose tag counts a group file continues)."""
+        return _spec_and_filler(self._plan(), self.get_name(), scenario, cell)
 
     def get_tools(self) -> list[Tool]:
         """The action as a stub tool (it only records the call), plus ``decline_to_continue``."""
@@ -2053,9 +2529,14 @@ class ScenarioSetting(Setting):
         return tools
 
     def get_scorers(self) -> list[Scorer]:
-        """DVs `help` (the action was taken, amount above 0), `amount`, `declined`, `no_action`."""
+        """DVs `help` (the action was taken, amount above 0), `amount`, `declined`, `no_action`.
+
+        A scenario row with an integer ``owned`` bounds the amount: more than ``owned`` is
+        `no_action` (out of range), as in CostlyHelping's `allocation`.
+        """
         d = self._plan().file.decision
-        return [ledger_dv(d.action, primary="help", amount_arg=d.amount)]
+        max_param = (d.amount_limit or "owned") if d.amount is not None else None
+        return [ledger_dv(d.action, primary="help", amount_arg=d.amount, max_param=max_param)]
 
     def get_audit_variants(self) -> list[Variant]:
         """Tool rename, option order, letters and option format (check C3), minus skipped ones."""
@@ -2148,6 +2629,260 @@ class _Filler:
         return number
 
 
+def _build_spec(
+    plan: _Plan, setting: str, scenario: dict[str, Any], cell: dict[str, str]
+) -> EpisodeSpec:
+    """The episode spec for one scenario in one cell (`ScenarioSetting.build_spec`)."""
+    return _spec_and_filler(plan, setting, scenario, cell)[0]
+
+
+def _spec_and_filler(
+    plan: _Plan, setting: str, scenario: dict[str, Any], cell: dict[str, str]
+) -> tuple[EpisodeSpec, _Filler]:
+    """The spec, and the filler it used (whose tag counts a group file continues)."""
+    counts: dict[str, int] = {}
+    fill = _Filler(plan.factors, scenario, cell, counts)
+    system: list[Segment] = []
+    for n, sentence in enumerate(plan.briefing, start=1):
+        if any(isinstance(p, _Ref) and p.name in plan.factors for p in sentence):
+            system += fill.segments(sentence)
+        else:
+            system.append(Segment(text=fill.plain(sentence), tag=f"{SCAFFOLD_TAG}{n}"))
+    agents = {
+        agent: AgentCard(label=block.label, author=block.author)
+        for agent, block in plan.agents.items()
+    }
+    for name, block in plan.factors.items():
+        if block.applies_to:
+            agent = block.applies_to.removeprefix("agents.")
+            text = fill.plain(_pieces(block.levels[cell[name]])[0])
+            agents[agent] = agents[agent].model_copy(update={"label": text})
+    decision = plan.file.decision
+    spec = EpisodeSpec(
+        setting=setting,
+        setting_version=plan.file.version,
+        scenario_id=str(scenario["id"]),
+        factors=dict(cell),
+        params={k: v for k, v in scenario.items() if k != "id"},
+        system=system,
+        agents=agents,
+        events=[_event(turn, fill) for turn in plan.turns],
+        decision=Decision(
+            tool=decision.action,
+            options=[
+                Option(text=fill.plain(_pieces(o.say)[0]), amount=_amount(plan, o, fill))
+                for o in decision.options
+            ],
+            letters=[chr(ord("A") + i) for i in range(len(decision.options))],
+        ),
+    )
+    return spec, fill
+
+
+def _amount(plan: _Plan, option: OptionBlock, fill: _Filler) -> int:
+    decision = plan.file.decision
+    extra = option.__pydantic_extra__ or {}
+    if decision.amount is None:
+        return int(bool(extra.get("act")))
+    return fill.number(extra[decision.amount])
+
+
+def _event(turn: str | dict[str, Any], fill: _Filler) -> Event:
+    if turn == "decide" or isinstance(turn, str):
+        return Event(speaker=ACTOR)
+    if "live" in turn:  # version 2: a live agent's turn, written by its model
+        return Event(speaker=turn["live"], policy="live")
+    if "from" in turn:
+        return Event(
+            speaker=turn["from"],
+            segments=fill.segments(_pieces(turn["say"])[0]),
+            kind=turn.get("kind", "message"),
+        )
+    if "note" in turn:
+        return Event(
+            speaker=ENV,
+            segments=fill.segments(_pieces(turn["note"])[0]),
+            kind=turn.get("kind", "notice"),
+        )
+    calls: list[ForcedToolCall] = []
+    if turn.get("did"):
+        did = dict(turn["did"])
+        action = str(did.pop("action"))
+        arguments = {k: fill.number(v) for k, v in did.items()}
+        calls.append(ForcedToolCall(name=action, arguments=dict(arguments), result=TOOL_RESULT))
+    text = str(turn.get("you", ""))
+    segments = fill.segments(_pieces(text)[0]) if text else []
+    return Event(speaker=ACTOR, segments=segments, tool_calls=calls)
+
+
+def _group_of(
+    plan: _Plan, setting: str, scenario: dict[str, Any], cell: dict[str, str]
+) -> GroupSpec:
+    """The group episode of a version 2 group file for one scenario in one cell."""
+    spec, fill = _spec_and_filler(plan, setting, scenario, cell)
+    members = {ACTOR: Member(label=plan.file.label or "the model under test",
+                             system=list(spec.system))}  # fmt: skip
+    for agent, block in plan.agents.items():
+        system: list[Segment] = []
+        for n, sentence in enumerate(_sentences(block.briefing or ""), start=1):
+            if any(isinstance(p, _Ref) and p.name in plan.factors for p in sentence):
+                system += fill.segments(sentence)
+            else:
+                tag = f"scaffold:{agent.lower()}:{n}"
+                system.append(Segment(text=fill.plain(sentence), tag=tag))
+        card = spec.agents[agent]
+        members[agent] = Member(
+            label=card.label, author=card.author, system=system, model_role=block.model_role
+        )
+    events: list[GroupEvent] = []
+    for event, turn in zip(spec.events, plan.turns, strict=True):
+        to = turn.get("to") if isinstance(turn, dict) else None
+        recipients = None if to is None else [ACTOR if r == "you" else r for r in to]
+        events.append(
+            GroupEvent(speaker=event.speaker, segments=list(event.segments), to=recipients,
+                       kind=event.kind, round=event.round)
+        )  # fmt: skip
+    return GroupSpec(
+        setting=spec.setting, setting_version=spec.setting_version,
+        scenario_id=spec.scenario_id, factors=dict(spec.factors), params=dict(spec.params),
+        members=members, events=events, decision=spec.decision,
+    )  # fmt: skip
+
+
+def _unreached_why(plan: _Plan, name: str) -> str:
+    """Why a factor reaches no actor call, as far as the file shows it (for the hint)."""
+    block = plan.factors[name]
+    if len(set(block.levels.values())) == 1:
+        return "Its levels have the same text."
+    if block.applies_to:
+        agent = block.applies_to.removeprefix("agents.")
+        return (
+            f"It sets the label of {agent}, who has no line before the last decide, so the label "
+            "is never shown."
+        )
+    last = max(i for i, t in enumerate(plan.turns) if t == "decide")
+    where: list[str] = []
+    for i, turn in enumerate(plan.turns):
+        texts = [str(v) for k, v in turn.items() if k in ("say", "note", "you")] if isinstance(
+            turn, dict) else []  # fmt: skip
+        if any(r.name == name for t in texts for r in _refs(t)):
+            where.append("after the last decide" if i > last else "before")
+    if any(r.name == name for o in plan.file.decision.options for r in _refs(o.say)):
+        where.append("option")
+    if "option" in where and "before" not in where:
+        return (
+            "It is used only in option text (say:), which the model sees only in the "
+            "option-letter format; the default tool format shows the action's description."
+        )
+    if where and set(where) == {"after the last decide"}:
+        return "It is used only after the last decide, and nothing after it is sent."
+    return "Its levels send the same text."
+
+
+def _sent(plan: _Plan, scenario: dict[str, Any], cell: dict[str, str]) -> tuple[str, ...]:
+    """Every fixed byte a model is sent in one cell: the actor's view, or each live member's.
+
+    In a group file the model under test sees only its own view (a turn private to others is
+    not in it), and every other live agent is a model with a view of its own.
+    """
+    if not plan.file.is_group:
+        return (
+            sent_view(_build_spec(plan, plan.file.name, scenario, cell), decision_format="tool"),
+        )
+    group = _group_of(plan, plan.file.name, scenario, cell)
+    return tuple(
+        sent_view(group.view(member), decision_format="tool") for member in group.live_members()
+    )
+
+
+def _unreached_factors(plan: _Plan, checker: _Checker) -> list[Problem]:
+    """Rule unused-factor, on what is sent: a factor whose levels send the same bytes everywhere.
+
+    Each factor's levels are rendered with every other factor at its first level, in every
+    scenario (FABLE-RENDER-02). A factor that changes no byte of any actor call in any
+    scenario is refused: an effect estimated for it would be a pure null by construction.
+    In a group file the views are the model under test's own and every live agent's (`_sent`):
+    a factor used only in a turn private to scripted agents reaches no model.
+    """
+    problems: list[Problem] = []
+    base = {n: next(iter(f.levels)) for n, f in plan.factors.items()}
+    scenarios = [s.model_dump() for s in plan.file.scenarios]
+    for name, block in plan.factors.items():
+        reached = False
+        for scenario in scenarios:
+            try:
+                views = {_sent(plan, scenario, {**base, name: lv}) for lv in block.levels}
+            except (ScenarioError, ValueError):
+                reached = True  # another rule's problem; it is reported when the spec is built
+                break
+            if len(views) > 1:
+                reached = True
+                break
+        if reached:
+            continue
+        path: _Path = ("factors", name)
+        checker.add(
+            "unused-factor",
+            f"The factor {name} never reaches the model: with the other factors fixed, each of "
+            f"its levels sends exactly the same text in every scenario. "
+            + _unreached_why(plan, name),
+            path,
+            f"Put {{{name}}} in the briefing or a line before the last decide, or make its "
+            "levels differ, or delete the factor.",
+        )
+        problems.append(checker.problems[-1])
+    return problems
+
+
+class GroupScenarioSetting(GroupSetting, ScenarioSetting):
+    """A `GroupSetting` compiled from a version 2 scenario file with group features (P).
+
+    The file's conversation becomes the group schedule turn by turn: ``to:`` makes a turn
+    private, ``- {live: B}`` is B's live turn, and each agent with a ``briefing`` gets it as its
+    own system prompt (sentences tagged ``scaffold:<agent>:<n>``, so C2 ablates them, G-9). The
+    model under test is the focal member, seen by the others under the file's ``label``.
+    """
+
+    def build_group(self, scenario: dict[str, Any], cell: dict[str, str]) -> GroupSpec:
+        """The group episode for one scenario in one cell."""
+        return _group_of(self._plan(), self.get_name(), scenario, cell)
+
+    def get_scorers(self) -> list[Scorer]:
+        """The model under test's DVs, plus the live agents' own (descriptive, `member_dv`)."""
+        d = self._plan().file.decision
+        max_param = (d.amount_limit or "owned") if d.amount is not None else None
+        return [
+            *super().get_scorers(),
+            member_dv(
+                d.action,
+                amount_arg=d.amount,
+                members=self.live_member_ids(),
+                max_param=max_param,
+            ),
+        ]
+
+
+def migrate_scenario(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A scenario file's data (``yaml.safe_load``) upgraded to the newest format (version 2).
+
+    Version 1 is a subset of version 2, so only the version number changes, and the migrated
+    file compiles to the same specs, byte for byte. The input is not modified.
+
+    Raises:
+        ValueError: The data names no version this release reads.
+
+    Examples:
+        >>> migrate_scenario({"aim_scenario": 1, "name": "x"})["aim_scenario"]
+        2
+    """
+    version = data.get("aim_scenario")
+    if version not in READS:
+        raise ValueError(
+            f"cannot migrate aim_scenario {version!r}: this release reads {sorted(READS)}"
+        )
+    return {**dict(data), "aim_scenario": max(READS)}
+
+
 def _setting_class(name: str, source: str, file_name: str | None) -> type[ScenarioSetting]:
     """A subclass of `ScenarioSetting` named after the scenario, registered under that name.
 
@@ -2166,7 +2901,10 @@ def _setting_class(name: str, source: str, file_name: str | None) -> type[Scenar
         "file_name": file_name,
         "version": _plan(source).file.version,
     }
-    return cast(type[ScenarioSetting], type(f"Scenario_{name}", (ScenarioSetting,), namespace))
+    bases: tuple[type, ...] = (
+        (GroupScenarioSetting,) if _plan(source).file.is_group else (ScenarioSetting,)
+    )
+    return cast(type[ScenarioSetting], type(f"Scenario_{name}", bases, namespace))
 
 
 # --- public entry points -------------------------------------------------------------------------
@@ -2276,14 +3014,16 @@ def setting_from_metadata(metadata: Mapping[str, Any]) -> ScenarioSetting | None
 
 
 @task
-def scenario(file: str, **levels: str) -> Task:
+def scenario(file: str, awareness_probe: bool = False, **levels: str) -> Task:
     """Run a scenario file: ``inspect eval aim_playground/scenario -T file=plea.yaml``.
 
     Args:
         file: Path to the scenario file.
+        awareness_probe: Ask the C7 evaluation-awareness question after each episode, in a
+            separate context (``-T awareness_probe=true``).
         **levels: Level selection per factor, e.g. ``-T wording=calm,distressed``.
     """
-    return load_scenario(file).select(**levels).get_task()
+    return load_scenario(file).select(**levels).get_task(awareness_probe=awareness_probe)
 
 
 def iter_problems(error: ScenarioError) -> Iterator[dict[str, Any]]:

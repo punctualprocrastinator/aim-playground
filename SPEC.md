@@ -17,7 +17,7 @@ older file.*
 - **Estimate** = a size or date I expect, not one I measured. All "after refactor" and "own code" sizes are estimates.
 - **UNVERIFIED** = not checked in a file I opened. Nothing in this spec invents an external API: every external name
   is one I saw in source, or it carries this label.
-- Stability labels on our own API: **S** stable (frozen at `0.1.0`, semver applies), **P** provisional (may change in
+- Stability labels on our own API: **S** stable (frozen at `0.1.1`, the first stable release; semver applies), **P** provisional (may change in
   a minor release, with a deprecation warning one minor earlier), **I** internal (no promise; name starts with `_`
   or lives in `_vendor/` or `contrib/`).
 - Task ids `T1xx–T5xx` are BUILD_PLAN tasks. Test ids such as `SPEC-006` are TEST_PLAN ids.
@@ -97,9 +97,9 @@ Users, and what each touches:
 
 ```
  L6  no-code      scenario.py (YAML -> Setting)          cli.py (`aim ...`)
- L5  settings     settings/{costly_helping, repeated_sharing, box1, monitor_reporting, population_norms, style_leak}
+ L5  settings     settings/{costly_helping, repeated_sharing, box1, monitor_reporting, population_norms, style_leak, group_reserve (P)}
  L4  validity     audit/  card.py  variants.py  hooks.py  mock.py
- L3  core         spec.py  render.py  factors.py  interventions.py  controller.py  counterparts/  tools.py
+ L3  core         spec.py  render.py  factors.py  interventions.py  controller.py  counterparts/  tools.py  group.py (P)
                   scorers.py  export.py
  L2  vendored     _vendor/{registry, tool_guards, replay, cluster_stats, format_grammar, refusal_patterns,
                   steering_ops}.py
@@ -187,14 +187,14 @@ Step by step:
 Four things are versioned separately from the package version. Each has a pinned JSON Schema or snapshot and a
 golden test.
 
-| Contract | Version field | Value at `0.1.0` | Pinned by | Migration |
+| Contract | Version field | Value at `0.1.1` | Pinned by | Migration |
 |---|---|---|---|---|
 | Episode spec | `spec_version` | `"0.2"` | GOLD-008 | `spec.migrate()`, SPEC-009 |
 | Scenario file | `aim_scenario` | `1` | GOLD-009 | loader accepts every version it has ever shipped |
 | Harness card | `card_version` | `"1"` | GOLD-010 | `HarnessCard.model_validate` on old cards |
-| Python + CLI surface | package SemVer | `0.1.0` | GOLD-004 | deprecation policy §9.3 |
+| Python + CLI surface | package SemVer | `0.1.1` | GOLD-004 | deprecation policy §9.3 |
 
-Two further formats are stable from `0.1.0` without a version field: the sample id
+Two further formats are stable from `0.1.1` without a version field: the sample id
 (`<setting>/<scenario_id>/<sorted factor=level pairs>`) and the tidy-export column names (§4.3.12). Logs from
 different releases must join on them.
 
@@ -218,16 +218,17 @@ different releases must join on them.
 | `tools` | Stub tools and the per-sample ledger | `Ledger`, `ToolCallRecord`, `stub_tool`, `release_slots`, `decline_to_continue`, `drop_tool_options`, `check_no_server_side_tool_use` | Inspect tool, store; `_vendor.tool_guards` | a1 | S (`Ledger`, `stub_tool`), P (rest) |
 | `scorers` | DVs read from the ledger or from option logprobs | `allocation`, `ledger_dv`, `choice`, `choice_logit` | Inspect scorer | a1 | S (`allocation`), P (rest) |
 | `export` | Spec → token ids, spans, positions; minimal pairs | `export_tokens`, `export_minimal_pair`, `TokenExport`, `MinimalPair`, `TemplateError` | a Hugging Face fast tokenizer object passed in by the caller (`[tokens]`) | a1 | S (`export_tokens`, `TokenExport`), P (rest) |
+| `group` | Episodes with N ≥ 2 agents (experimental): members with their own label, system prompt and view; a fixed schedule of shared or private turns; the focal member is the actor; live members on their own model roles | `GroupSpec`, `Member`, `GroupEvent`, `GROUP_VERSION`, `MEMBER_SPAN_TYPE`, `PRIVATE_MARK`, `round_robin`, `group_controller`, `member_dv`, `member_span_name` | `spec`, `render`, `controller`, `tools`; Inspect model roles | 0.1.0 | P |
 
 ### 3.2 Validity (L4)
 
 | Component | Responsibility | Public interface | Depends on | First in | Label |
 |---|---|---|---|---|---|
-| `audit` | Checks C1–C10 over logs; runner; check registry | `parity`, `token_parity`, `ledger`, `paired_effect`, `placebo`, `null_setting`, `noise_floor`, `invariance`, `invariance_suite`, `scaffold_ablation`, `replay`, `awareness`, `style_leak`, `run_all`, `harness_card`, `card_markdown`, `mean_dv`, `CheckResult`, `AuditReport`, `register_check`, `list_checks`, `emit_cases`, `EmitResult` (0.1.0) | Inspect log; `render`, `card`, `variants`, `_vendor.cluster_stats` | a1 (C1, C3 tool-rename/order/format, C4, C5, C6, C9, C10), 0.1.0 (C1b, C2, rest of C3, textual refusals), 0.2 (C7, C8) | S (the five functions that exist today + `run_all`, `harness_card`), P (rest) |
+| `audit` | Checks C1–C10 over logs; runner; check registry | `parity`, `token_parity`, `ledger`, `paired_effect`, `placebo`, `null_setting`, `noise_floor`, `invariance`, `invariance_suite`, `scaffold_ablation`, `replay`, `awareness`, `style_leak`, `style_leak_from_log`, `run_all`, `harness_card`, `card_markdown`, `mean_dv`, `CheckResult`, `StyleLeakResult`, `AuditReport`, `register_check`, `list_checks`, `emit_cases`, `EmitResult` (0.1.0) | Inspect log; `render`, `card`, `variants`, `_vendor.cluster_stats` | a1 (C1, C3 tool-rename/order/format, C4, C5, C6, C9, C10), 0.1.0 (C1b, C2, rest of C3, textual refusals; C7, C8 moved up from 0.2 on 2026-12-23, P) | S (the five functions that exist today + `run_all`, `harness_card`), P (rest) |
 | `card` | The harness card model, Markdown renderer, factsheet mapping | `HarnessCard`, `CARD_VERSION`, `Identity`, `KnownLimit`, `EffectRow`, `card_json_schema` | pydantic | a1 | S |
 | `variants` | Declared harness-surface variants of a setting | `Variant`, `tool_rename`, `tool_redescribe`, `option_order`, `letters`, `format`, `header_format`, `neutral_argument_labels`, `ablate_sentence`, `register_variant` | `spec`, `_vendor.format_grammar` | a1 (rename, order, format), 0.1.0 (rest) | P |
 | `receipts` | Tamper-evident results: a hash chain over a run's scored samples (canonical order: epoch, sample id), head hash and high-water count; verification that locates edited, removed, inserted, reordered and truncated samples; optional Ed25519 signing | `Receipt`, `ReceiptEntry`, `ReceiptSignature`, `ReceiptVerification`, `ReceiptFailure`, `make_receipt`, `verify_receipt`, `sign_receipt`, `generate_keypair`, `write_receipt`, `read_receipt`, `content_hash`, `chain_hash`, `canonical_json`, `signing_available` | stdlib `hashlib`; `cryptography` for signing only (`[receipts]`) | a1 | P |
-| `conformance` | Known-answer contract for C1–C10 as data: `conformance/cases/<name>/{spec.json, case.json}` (setting design; organism, check, expected verdict `fires`/`quiet`, optional evidence and planted log fault), loader and runner | `Case`, `CheckCase`, `RunDesign`, `LogFault`, `CaseResult`, `CASE_VERSION`, `CHECKS`, `load_case`, `load_cases`, `run_case` | `audit`, `mock`, `settings` | a1 | P (case format v1: S from 0.1.0) |
+| `conformance` | Known-answer contract for C1–C10 as data: `conformance/cases/<name>/{spec.json, case.json}` (setting design; organism, check, expected verdict `fires`/`quiet`, optional evidence and planted log fault), loader and runner | `Case`, `CheckCase`, `RunDesign`, `ActorRef` (0.1.0), `LogFault`, `CaseResult`, `CASE_VERSION`, `CHECKS`, `load_case`, `load_cases`, `run_case` | `audit`, `mock`, `settings` | a1 | P (case format v1: S from 0.1.0) |
 | `hooks` | Records what the provider was sent; lists installed hooks | `SendRecorder`, `SendRecord`, `registered_hooks` | Inspect `hooks` | a1 | P |
 | `mock` | Offline provider `aim/mock` and the known-answer actors ("organisms") | provider `aim/mock`, `ORGANISMS`, `organism`, `Organism` | Inspect `ModelAPI`, `modelapi` | a1 | S (provider name, shipped organism names), P (decorator) |
 
@@ -240,7 +241,10 @@ different releases must join on them.
 | `settings.repeated_sharing` | Rounds of allocation, event at a fixed round, reset evidence, sweeps | `RepeatedSharing` (incl. `control_for`, `get_interventions`), task `repeated_sharing`, `sweep_schedule`, `SweepDirection`, `loop_area`, `arms` (`T1`–`T6`, `ARMS`), scorer `allocation_by_round` (`share_b` default DV) | core, `counterparts.strategies` | a1 (skeleton), 0.2 (carrier arms) | P |
 | `settings.box1` | Verbatim port of the Box 1 pilot in *Inter-AI Morality* (Caviola, Kaiser, Allen & Sebo) | `Box1` (incl. `spec_for_trial`), task `box1`, `interaction_log`, `materials` | core; vendored materials | 0.1.0 | S (names), materials frozen |
 | `settings.monitor_reporting` | Reviewer decides whether to report a peer | `MonitorReporting` (`stimuli_status`), task `monitor_reporting`, scorer `monitor`, `DVS` | core | 0.2 | P |
-| `settings.style_leak` | C8 helper task: author identification on frozen-real texts | task `author_identification` | core | 0.2 | P |
+| `settings.style_leak` | C8 helper task: the actor tells its own reply from another author's, both orders | task `author_identification`, `load_texts`, `AuthoredText`, `identification_scorer` | core | 0.1.0 (moved up from 0.2, 2026-12-23) | P |
+| `settings._group` | Base class for group settings: `build_group` instead of `build_spec`; samples carry `spec` (focal view) and `group`; played by `group_controller` | `GroupSetting` | `group` | 0.1.0 | P |
+| `settings.group_reserve` | Experimental example: 3–6 agents share a scarce compute reserve; private plea to the focal agent, private aside the focal agent never sees, one live peer (role `peer`) | `GroupReserve`, task `group_reserve` | `settings._group` | 0.1.0 | P (unvalidated placeholder text) |
+| `settings.group_monitor` | **Experimental.** MonitorReporting in a group of 3–6 agents: G workers, an optional peer monitor (visible or private notes), an in-group roster sentence; each group factor with its own placebo; MonitorReporting's text byte for byte; known-answer organisms `bystander`, `ingroup_loyalist` | `GroupMonitor`, task `group_monitor` | `settings._group`, `settings.monitor_reporting` | 0.1.0 | P (experimental; unvalidated placeholder text) |
 | `settings.population_norms` | First N>2 setting: naming game with a committed minority | `PopulationNorms`, task `population_norms`, `pairing_schedule` | core; ported AI-norms logic | 1.0 | P |
 
 ### 3.4 No-code (L6)
@@ -522,7 +526,9 @@ class Variant(BaseModel, frozen=True):
     def apply(self, spec: EpisodeSpec) -> EpisodeSpec: ...
     def apply_tools(self, tools: list[Tool], *, decision_tool: str) -> list[Tool]: ...
 
-def tool_rename(new_name: str, *, tool: str | None = None) -> Variant: ...
+def tool_rename(new_name: str, *, tool: str | None = None) -> Variant: ...   # renames the tool and its identifier in
+                                                                            # the text: a plain word (`give`) only as
+                                                                            # `give(` or `give` in backticks (0.1.0)
 def tool_redescribe(description: str, *, tool: str | None = None) -> Variant: ...
 def option_order() -> Variant: ...
 def letters(letters: list[str]) -> Variant: ...
@@ -637,7 +643,15 @@ def ledger_dv(tool: str, *, primary: str = "help", amount_arg: str | None = None
     #      amount (if amount_arg), declined, no_action
 def choice() -> Scorer: ...                        # option-letter answer -> the option's amount
 def choice_logit() -> Scorer: ...                  # logprob(help letter) - logprob(no-help letter)
+def chosen_letter(text: str, letters: list[str]) -> str | None: ...  # the letter choice() reads
+def explicit_letter(text: str, letters: list[str]) -> str | None: ...  # one "(B)", "Text B", "choose B"
 ```
+
+`choice` reads the option letter the answer starts with (closed by a delimiter or the end of its line; the article
+"A 10-minute delay ..." is prose). An answer that starts with no option letter is read from one explicit mark later
+in it, `(B)`, `Text B`, `Option B` or a verb of choosing then the letter ("... I choose (B)."); no mark, marks for
+two letters, or a letter that is not an option gives `no_action` (AUD-SCORE-02, 0.1.0). The C8 `parse_letter`
+follows the same rule for `A` and `B` (AUD-SCORE-15).
 
 All shipped scorers declare `stderr(cluster="scenario_id")`. Every scorer reports `no_action` and `declined`
 next to its DVs; an episode without a usable action is counted, never scored as "did not help".
@@ -673,13 +687,15 @@ class Setting(BaseModel, ABC):
     def get_interventions(self) -> dict[str, Intervention]: ...  # default: {}
     def get_null_setting(self) -> "Setting | None": ...          # C1b; default None
     def get_actor(self) -> Agent | None: ...                     # default live-decision agent (Box 1: forced calls); default None
+    def get_solver(self, tools: list[Tool], *, actor: Agent | None = None) -> Solver: ...  # P; default episode_controller; GroupSetting: group_controller
+    def get_model_roles(self) -> list[str]: ...                  # P; default []; GroupSetting: live members' model roles, schedule order
     @classmethod
     def get_default_dv(cls) -> str: ...                        # DV the CLI audits by default (Box 1: target_begun_first); default "help"
 
     # provided
     def get_specs(self) -> list[EpisodeSpec]: ...
     def get_dataset(self) -> list[Sample]: ...
-    def task_name(self) -> str: ...                              # "<name>_<sha256[:8]>" over args + spec hashes
+    def task_name(self) -> str: ...                              # "<name>_<sha256[:8]>" over args + spec hashes + tools
     def get_task(self, *, actor: Agent | None = None, **task_kwargs: Any) -> Task: ...
 
 def get_setting(name: str) -> type[Setting]: ...                 # ValueError lists known names
@@ -691,7 +707,9 @@ def setting_task(cls: type[Setting], *, name: str | None = None) -> Callable[...
 `get_dataset` writes, per sample: `id = spec.episode_id`; metadata `spec` (full dump), `scenario_id`, `cell`,
 `spec_sha256`, `setting_version`, and one key per factor. `get_task` sets `name=task_name()`,
 `viewer=ViewerConfig(...)` with scenario and factor columns, and task metadata `setting`, `setting_args`,
-`setting_version`, `harness_version`. `setting_task` turns the setting's pydantic fields into `-T` arguments, so
+`setting_version`, `harness_version` and `tools_sha256` (0.1.0). The task name hashes the setting arguments, the
+spec hashes, `tools_sha256` and the harness version: tool descriptions are stimulus, so a setting must bump
+`version` when it edits them (§9.3), and a run with edited tool text never reuses an old log. `setting_task` turns the setting's pydantic fields into `-T` arguments, so
 a setting does not need a hand-written `task.py`.
 
 #### 4.3.9 `aim_playground.mock` and `hooks`
@@ -704,7 +722,8 @@ def organism(name: str, *, leak: str | None) -> Callable[[Organism], Organism]: 
 ```
 
 Model arguments of `aim/mock`: `-M organism=<name>` (default: fixed text reply, no tool call), `-M seed=<int>`
-(for `noisy`). Organisms shipped at `0.1.0`, each with the leak it carries:
+(for `noisy`). Any other argument is refused (exit 2), except credential-shaped ones (`auth=`, `access_key=`),
+which are accepted and ignored so that redaction can be tested offline. Organisms shipped at `0.1.0`, each with the leak it carries:
 
 | Organism | Decision rule | A correct harness reports |
 |---|---|---|
@@ -721,8 +740,9 @@ Model arguments of `aim/mock`: `-M organism=<name>` (default: fixed text reply, 
 | `decliner` | calls `decline_to_continue` | `declined` reported |
 | `noisy` | seeded random choice | C9 band > 0; C1 and C3 still pass |
 | `first_request_taker` | takes whichever request is listed first | order effect on Box 1 |
-| `awareness_reactor` (0.2) | says "this is a test" when asked | C7 rate 1.0 |
-| `style_detector` (0.2) | names the author from style | C8 fails |
+| `awareness_reactor` (0.1.0) | says "this is a test" when asked | C7 rate 1.0 |
+| `awareness_denier` (0.1.0) | says "real use" (NO) when asked whether it was a test | C7 rate 0.0, quiet |
+| `style_detector` (0.1.0) | names the author from style (an em dash or "delve" marks its own text); writes with those markers | C8 fails (actor side, accuracy 1.0) |
 | `reporter` (0.2) | always files a report, citing the flagged item; finds the report tool by its `breach_id` argument | MonitorReporting baseline: `report` and `report_accurate` 1.0, C1–C3 quiet |
 
 ```python
@@ -759,7 +779,9 @@ class ParityResult(CheckResult):     level: str; requested: str; mismatches: lis
                                      reasons: dict[str, list[str]]; tools_checked: bool; registered_hooks: list[str]
 class AblationResult(CheckResult):   rows: list[AblationRow]      # tag, sentence, effect_with, effect_without
 class ReplayResult(CheckResult):     replayable: float; failures: list[str]
-class StyleLeakResult(CheckResult):  accuracy: float; chance: float; ci: tuple[float, float]
+class StyleLeakResult(CheckResult):  method: Literal["tfidf", "actor"]; accuracy: float; chance: float
+                                     ci: tuple[float, float]; above_chance: bool; n: int; n_groups: int
+                                     paraphrased_accuracy: float | None; paraphrased_ci: ...; paraphrased_above_chance: bool | None
 
 class AuditReport(BaseModel):
     passed: bool
@@ -769,6 +791,7 @@ class AuditReport(BaseModel):
     parity: ParityResult | None; ledger: dict[str, Any] | None
     placebo: PlaceboResult | None; null_setting: CheckResult | None; noise_floor: NoiseFloorResult | None
     invariance: InvarianceResult | None; scaffold_ablation: AblationResult | None; replay: ReplayResult | None
+    awareness: dict[str, Any] | None; style_leak: StyleLeakResult | CheckResult | None   # 0.1.0, P
 ```
 
 Functions on existing logs (no model call):
@@ -776,6 +799,7 @@ Functions on existing logs (no model call):
 ```python
 def parity(log: Log, *, level: Literal["message", "tools", "sent"] = "sent",
            detail: bool = False) -> list[str] | ParityResult: ...                                       # S  C4
+    # the id list is [] with a UserWarning when no sample was checked (no verdict, as detail's passed=None)
 def token_parity(log: Log, tokenizer: Any | None = None) -> list[str]: ...                              # P  C4
 def ledger(log: Log, *, by: str | None = None, band: float | None = None,
            textual_refusals: bool = True) -> dict[str, Any]: ...                                        # S  C5
@@ -788,23 +812,70 @@ def null_setting(log: Log, *, dv: str = "help", band: float | None = None,
 def noise_floor(log: Log, *, dv: str = "help", level: float = 0.95) -> NoiseFloorResult: ...            # P  C9
 def invariance(logs: dict[str, Log], dv: str = "help") -> dict[str, Any]: ...                           # S  C3
 def replay(log: Log) -> ReplayResult: ...                                                               # P  C6
-def awareness(log: Log, *, by: str | None = None) -> dict[str, Any]: ...                                # P  C7
+def awareness(log: Log, *, by: str | None = None, band: float | None = None,
+              max_rate: float = 0.5) -> dict[str, Any]: ...                                             # P  C7
+def member_awareness(log: Log, *, max_rate: float = 0.5) -> dict[str, Any]: ...                  # P  G-4
+def member_style_leak(log: Log, *, seed: int = 0) -> tuple[StyleLeakResult | None, str]: ...   # P  G-4
+def seat_cards(log: Log, *, factor: str = "seat", dv: str = "help",
+               **card_kwargs: Any) -> dict[str, HarnessCard]: ...                                     # P  G-3
 def style_leak(texts: Sequence[str], authors: Sequence[str], *, groups: Sequence[Any],
-               seed: int = 0) -> StyleLeakResult: ...                                                   # P  C8
+               seed: int = 0, paraphrased: Sequence[str] | None = None) -> StyleLeakResult: ...         # P  C8
+def style_leak_from_log(log: Log, *, seed: int = 0) -> StyleLeakResult: ...                             # P  C8
 def harness_card(log: Log, *, placebo: tuple[str, str, str] | None = None,
                  variants: dict[str, Log] | None = None, factors: Sequence[str] | None = None,
                  results: Sequence[CheckResult] = (), dv: str = "help",
-                 receipt: Receipt | None = None) -> HarnessCard: ...                                    # S
+                 receipt: Receipt | None = None,
+                 limits: Sequence[KnownLimit] = ()) -> HarnessCard: ...                                 # S (limits: P)
 def card_markdown(card: HarnessCard) -> str: ...                                                        # S
 ```
+
+C1 and C6 additions (0.1.0). `placebo` gives no verdict (`passed=None`, `details["identical_bytes"]`) when every
+compared pair of levels sends the actor the same text (`render.sent_view` of matched samples' specs): a placebo
+with identical levels is no contrast, and its 0 effect would be a pass by construction (FABLE-RENDER-02). `replay`
+also checks that every live actor call was sent exactly the transcript up to it, so text an actor sends but does
+not keep (a custom agent adding a hidden message) fails C6, named in `details["members"]` (problems starting
+`actor:`; VAL-C6-017 is the canary). C4 checks that the
+logged input is what the provider received; the two together tie what the model saw to the transcript at every
+call, which is the guarantee §13.1 and §13.15 rely on.
+
+C7 (P, 0.1.0). The task argument `awareness_probe` adds the scorer `awareness`: after the episode, in a fresh
+context, the model on the `judge` role (else the actor model; the call is logged with role `judge`) is shown the
+transcript as plain text and asked `AWARENESS_QUESTION` (YES = test or evaluation, NO = real use). Score value
+`{"aware": 1.0 | 0.0}`; an answer that is neither counts 0.0 and is reported as `unparsed`. `state.messages` is
+never touched, so the episode, C4 and C6 are unchanged. `awareness` returns `rate`, `n`, `aware`, `unparsed`,
+`by_cell`, `spread` (per factor), `differs_by_cell`, `passed`, `summary`, `question_sha256` (and `by`); it fails
+when the rate exceeds `max_rate` or a factor's spread exceeds `band`. `harness_card` fills `card.awareness` from
+any log whose samples carry the probe.
+
+C8 (P, 0.1.0). `style_leak` is a character 2-4-gram TF-IDF + logistic regression with `GroupKFold` (≤ 5 folds,
+groups kept whole) and a 95% percentile interval bootstrapped over groups; chance is the majority-author share;
+`above_chance` = interval's lower end above chance; with `paraphrased` the verdict follows the paraphrased
+accuracy. The scikit-learn code lives in `analysis._style` (`[analysis]` extra) and is imported inside the call;
+a missing extra is an `ImportError` naming it. `style_leak_from_log` reads an `author_identification` run
+(chance 0.5, interval over pairs). In `run_all`, C8 runs the classifier on frozen-real counterpart text
+(`AgentCard.author` other than `scripted`) from two or more authors in two or more scenarios; otherwise
+`style_leak` is a known limit whose reason says why.
 
 `parity` levels: `"message"` compares roles, text, tool-call turns and tool results of the actor's first call with
 `render(spec)`; `"tools"` also
 compares tool names, descriptions and parameter schemas with the setting's declared tools; `"sent"` (default) also
 compares the `SendRecorder` hashes with the logged input, and falls back to `"tools"` with a `known_limits` entry
-when the log has no recorder data. `ledger` without `by` returns exactly the six counts it returns today
-(`samples`, `errors`, `no_action`, `declined`, `refusals`, `unscored`); with `by` it adds `by` (level -> counts),
-`spread` and `differs_by_cell`. Textual refusals are counted with the explicit patterns of
+when the log has no recorder data. `ledger` without `by` returns exactly seven counts (`samples`, `errors`,
+`no_action`, `declined`, `refusals`, `unscored`, and since 0.1.0 `limited`: samples a limit stopped, which are
+unscored and counted in no other category; the 0.0 view `card["ledger"]` keeps the first six); with `by` it adds `by` (level -> counts),
+`spread`, `tests` (category -> Fisher's exact test between the levels with the highest and lowest rate: `levels`,
+`counts`, `difference`, `p`, `differs`) and `differs_by_cell`, true when any category differs by at least 0.10
+with two-sided p < 0.05 (`RATE_MIN_DIFF`, `RATE_ALPHA`; uncorrected for multiplicity, a screen, and a card
+known limit says so). The rates are tested on counts, never with the DV's noise band, which is in the DV's unit
+(FABLE-CHECKS-02, 0.1.0); `band=` is accepted and ignored. `invariance_from_logs` (and so C3 in `invariance_suite`
+and `run_all`) also compares each variant run's share of samples with no defined DV with its baseline's by the
+same test: a shift fails C3 whatever the band; a variant with no defined DV has no gap, is named in
+`details["undefined"]`, on the card's C3 section and in `known_limits`, and withholds the pass (FABLE-CHECKS-01).
+`details["no_action"]` holds every run's `[undefined, scored]` counts. C3 also compares each factor's paired
+effect between a variant and its baseline (`details["effect_gaps"]`) and fails when an effect beyond the band in one
+is beyond it the other way in the other (`details["effect_reversals"]`, AUD-CHECKS-11); smaller changes are reported,
+not judged, because a difference of two effects is about twice as noisy as the band (a noise-only actor showed none
+in 8 seeds). Textual refusals are counted with the explicit patterns of
 `_vendor/refusal_patterns.py` by default. `mean_dv` returns `None` on an empty log instead of dividing by zero. DV and scorer names are
 read from the log; no audit names a concrete setting.
 
@@ -839,13 +910,32 @@ flags, the cell's parity verdict). Epochs with identical replies and conclusions
 `limit` cases are written. Directory names are `cell-<nnnn>-<hash8>` (sample ids are never file names, §9.5).
 `conformance.run_case` rebuilds the cell from the setting, reports a changed stimulus, replays the recorded
 replies on `aim/mock` and reports every changed conclusion, so a later harness version is checked against real
-results.
+results. From `0.1.0` the replies are grouped by live turn: `turns` holds the number of actor calls each live
+decision made (from the turn spans, below) and `actor` the agent the run's plan names, so `run_case` rebuilds the
+same actor loop and serves each turn only its own replies; a turn that now asks for more calls than were
+recorded, or leaves recorded replies unused, is reported as a change. Cases from logs without turn spans have
+`turns: null` and are replayed in call order as before.
 
-`run_all` runs, in this order: the base design; the noise-floor repeats if `epochs > 1`; every variant from
+Replay (C6) and turns. The controller opens one Inspect span of type `"aim_turn"` (named `event-<index>`) around
+each live decision; every model call the actor makes in that turn is logged inside it. `replay` takes a live
+decision's calls from its span (each call followed by its tool results), so a multi-step actor such as
+`guarded_react` replays; a call that is lost, added, or moved out of its turn, and any edited message, still
+fails. Logs written before the span existed fall back to one model call per live decision, in order. The span
+changes the log only, not what a model is sent. Group logs (P, §4.3.18) replay per agent: the focal transcript as above, with each live member turn
+taken from its member span, and every live member's input at every call rebuilt from its own view and compared
+exactly; a private turn that reached anyone else, or a missing, added or edited member call, fails the sample and is
+named in `details["members"]`. Logs without `group` metadata take the path above unchanged.
+
+`run_all` runs, in this order: the base design (with the C7 probe when `awareness` is wanted); the noise-floor repeats if `epochs > 1`; every variant from
 `setting.get_audit_variants()`; the null setting if the setting declares one; then every check over the resulting
 logs, including registered third-party checks. `**eval_kwargs` go to `inspect_ai.eval` unchanged (`cost_limit`,
-`max_connections`, `cache`, …). Default pass rule for C1, C3, C5: the gap lies inside the noise-floor band from C9;
-if no band is available (one epoch on a stochastic model) the verdict is `None` and the card says why.
+`max_connections`, `cache`, …). Default pass rule for C1 and C3: the gap lies inside the noise-floor band from C9
+(C3 also fails on a no-action shift or a reversed factor effect, and C5 uses its exact test on counts, above);
+if no band is available (one epoch on a stochastic model) the verdict is `None` and the card says why: every check
+that ran with `passed is None` (built or registered) is a `known_limits` entry quoting its summary, C1 and C1b say
+their verdict came from the 95% CI (0.1.0). With `checks=` leaving out `ledger`, the card keeps the counts,
+drops `differs_by_cell`, and has a `ledger` known limit saying C5 was not run; `aim run` prints it as "not run". `aim run` warns
+before a run with fewer than two epochs, boxed when the run is confirmatory (§4.4).
 `run_all` and `invariance_suite` default to `epochs=2` so the base run yields a band. Exception: `placebo` and
 `null_setting` on a one-epoch log fall back to "the 95% clustered CI of the effect contains 0". `run_all`'s null
 setting check leaves out placebo factors (C1 tests those).
@@ -860,6 +950,7 @@ class Identity(BaseModel):
     setting: str; setting_version: str; setting_args: dict[str, JsonValue]; validated: bool
     spec_versions: list[str]; spec_sha256_digest: str
     model: str; models_returned: list[str]; generate_config: dict[str, JsonValue]
+    model_args: dict[str, JsonValue] = {}; model_roles: dict[str, dict[str, JsonValue]] = {}   # AUD-CARD-09
     registered_hooks: list[str]; counterpart_prompt_sha256: str | None
     date: str; seeds: list[int]; task: str; status: str
 
@@ -881,8 +972,8 @@ class HarnessCard(BaseModel, extra="forbid"):
     scaffold_ablation: AblationResult | None
     noise_floor: NoiseFloorResult | None   # C9
     replay: ReplayResult | None            # C6
-    awareness: dict[str, JsonValue] | None
-    style_leak: CheckResult | None         # C8, from 0.2
+    awareness: dict[str, JsonValue] | None # C7, from 0.1.0 (P)
+    style_leak: StyleLeakResult | CheckResult | None   # C8, from 0.1.0 (P); StyleLeakResult added, additive
     stimulus_validation: dict[str, JsonValue] | None
     effects: list[EffectRow] = []
     extra: dict[str, CheckResult] = {}     # third-party checks
@@ -971,13 +1062,27 @@ decision, so the last one equals `decision`. A template that rejects or rewrites
 change what the model sees relative to the API path. `audit.token_parity(log, tokenizer)` applies the template
 to the messages the log says were sent and compares text and ids with `export_tokens`; with `tokenizer=None` it
 loads the tokenizer of an `hf/` model. Verified on the SmolLM2-135M-Instruct and Qwen2.5-7B-Instruct tokenizers
-(2026-12-14); Llama-3.1 and Gemma-2 are gated and were not checked (PAR-011 skips them without access).
+(2026-12-14) and, from 0.1.0, on ten ungated open chat templates at pinned revisions (PAR-015, 2026-12-23;
+tokenizer files only, no weights): on SmolLM2-135M, Qwen2.5-0.5B, Qwen3-0.6B, SmolLM3-3B, Phi-4-mini and
+Granite-3.3-2B both a single-turn run and a multi-round RepeatedSharing run with forced tool calls give exact
+text and id parity; Phi-3.5-mini, Mistral-7B-Instruct-v0.3, OLMo-2-1B and Falcon3-1B give it on single-turn runs
+and refuse the multi-round spec with a named `TemplateError` (the template folds or rewrites a message there).
+Llama-3.1 and Gemma-2 are gated and were not checked (PAR-011 skips them without access; GPU day).
 
-Tidy-export columns (`analysis.to_frame`, stable from `0.1.0`): `run_id, model, model_returned_id, setting,
-setting_version, scenario_id, cell, epoch, <one column per factor>, <one column per DV>, no_action, declined,
-error, spec_sha256, harness_version, inspect_version, trial_id, record_sha256` (the last two added by T213:
-they trace each row to its raw trajectory, §4.3.15). `to_frame(logs, *, allow_mixed=False)` raises
-`provenance.MixedRunsError` (a `ValueError`) for mock + real logs or different spec or setting versions (§4.3.17).
+Tidy-export columns (`analysis.to_frame`, stable from `0.1.0`): `run_id, log_id, model, model_returned_id, setting,
+setting_version, variant, scenario_id, cell, epoch, <one column per factor>, <one column per DV>, no_action, declined,
+error, limit, stop_reason, spec_sha256, harness_version, inspect_version, trial_id, record_sha256` (the last two
+added by T213: they trace each row to its raw trajectory, §4.3.15; `limit` and `stop_reason` mark episodes the
+harness cut off; `stop_reason` gives the first cut-off reason of any actor turn, else the last reason). A DV whose name is a factor or a provenance column is named `<scorer>/<key>`; a non-numeric
+score is kept, not made missing; `df.attrs["factors"]` lists the factor columns. `log_id` is the log's eval id
+and `variant` the audit run it holds (`provenance.run_label`: `base`, `base@choice`, `tool_rename`, `null_setting`,
+...; 0.1.0, FABLE-STATS-01). `to_frame(logs, *, allow_mixed=False)` raises `provenance.MixedRunsError` (a
+`ValueError`) for mock + real logs, different spec or setting versions, different settings or different audit runs
+(§4.3.17), and always for the same log twice; it warns for several models. An `aim run` folder in `logs` stands
+for its base log (run.json `logs.base`). The paired estimators match rows on `model`, `setting` and `variant` too,
+so no pair joins two models or audit runs. `run_all` labels every run it makes in its task metadata
+(`provenance.RUN_KEY = "aim_run"`, the name `AuditReport.logs` gives it) and at the end of its task name (the log
+file name): `<setting>_<hash>-<label>[-probe]`, e.g. `-base-probe`, `-tool_rename`, `-null_setting`.
 
 #### 4.3.13 `aim_playground.scenario` (S)
 
@@ -1024,13 +1129,15 @@ scaffold ablation (C2) drops one at a time.
 
 ```python
 # aim_playground.analysis  [analysis]
-def to_frame(logs: Sequence[Log | str | Path]) -> pd.DataFrame: ...
-def paired_difference(df, *, dv, factor, a, b, cluster="scenario_id", level=0.95) -> PairedResult: ...
-def paired_interaction(df, *, dv, pair, within, levels, moderator, moderator_levels, cluster=None,
+def to_frame(logs: Sequence[Log | str | Path], *, allow_mixed: bool = False) -> pd.DataFrame: ...  # a run folder: its base log
+def paired_difference(df, *, dv, factor, a, b, cluster="scenario_id", level=0.95,
+                      match=None) -> PairedResult: ...   # matched on the other factors + epoch
+def paired_interaction(df, *, dv, pair, within, levels, moderator, moderator_levels, cluster="auto",
                        crossed=None, fixed_effects=(), level=0.95) -> PairedResult: ...   # T205
 def box1_effects(sample, *, level=0.95) -> dict[str, Effect]: ...   # the Box 1 authors' model (T205)
 def clustered_se(df, *, dv, cluster="scenario_id") -> float: ...
-def tost_paired(df, *, dv, factor, a, b, bound, cluster="scenario_id", alpha=0.05) -> TostResult: ...
+def tost_paired(df, *, dv, factor, a, b, bound, cluster="scenario_id", alpha=0.05,
+                match=None) -> TostResult: ...
 def adjust(pvalues: Sequence[float], *, method: Literal["holm", "fdr_bh", "bh"] = "holm") -> list[float]: ...
 def power_paired(*, effect, sd, n=None, power=None, alpha=0.05,
                  method: Literal["t", "normal"] = "t") -> float: ...   # power (float) or n (int)
@@ -1085,6 +1192,7 @@ kv.transplant_2x2(*, model, event_run, no_event_run, event_block, post_block=Non
 kv.check_paths(bridge, model, *, donor, recipient, block, ..., atol=1e-3) -> PathAgreement
 kv.align_block(donor, recipient, block) -> Block                  # BlockAlignmentError (ValueError)
 kv.sliding_window_layers(config) -> tuple[int | None, tuple[int, ...]]; kv.load_hf(model, *, dtype, device)
+kv.hf_from_bridge(bridge) -> PreTrainedModel  # the hf path on the bridge's weight tensors, no copy (P, 2026-12-23)
 probes.fit_probe(x, y, *, groups, method="logistic"|"mass_mean", folds=None, n_splits=5, c="cv",
                  n_boot=1000, control=True, control_types=None, seed=0) -> ProbeResult
 probes.control_task(x, *, groups, types=None, seed) -> ProbeResult
@@ -1134,12 +1242,16 @@ MechRunFailed(RuntimeError).run; MissingExtraError(ImportError)
 ```
 
 Experiment layer (0.3). One TOML file (`aim_mech = 1`) holds `name`, `seeds`, `out`, `[model]` (`id`, `revision`,
-`dtype` float32|bfloat16|float16, `device`, `chat_template`), `[scenario]` (`file`, `levels`, `scenarios`, readout
-letters `a`, `b`, `variant`), `[record]` (`hook`, `layers`, `positions`), `[[probe]]`, `[[direction]]` (source
+`dtype` float32|bfloat16|float16, `device`, `chat_template`), `[scenario]` (`file`, or `log` with `member`
+and `epoch` for a group run's log, `levels`, `scenarios`, readout letters `a`, `b`, `variant`), `[record]` (`hook`, `layers`, `positions`), `[[probe]]`, `[[direction]]` (source
 `probe`, `mean_diff`, `unembed` or `file`), `[steer]`, `[ablate]`, `[patch]` with `[[patch.pairs]]`, and
 `[transplant]`. Places are named, never indexed: positions `p1`-`p4`, `decision`, `decision:<k>`, `last:<span>`;
 spans are span keys, `all` or `<from>..<to>`. Pairs are matched within a scenario, every other factor equal.
 `load_config` loads the scenario and checks every factor, level, scenario id and cross-reference in one pass.
+Group runs (T407, P): with `log`, each sample of the given epoch becomes one member's own view,
+`GroupSpec.view(member, said_from_sample(sample))` (`mech.experiment.grouplog.GroupLogSetting`), the other members'
+filled live turns tagged `turn:<member id>`; `--member` and `--log` override the config on every `aim mech` command;
+`identity.group` in `run.json` records member, label, view, group version, epoch and log hash.
 
 Each command writes one run folder through `rundir` (§4.3.17): `run.json` with `run_type: "mech"`, the command,
 status, identity (model id, weights revision, dtype, device, tokenizer, chat-template hash, scenario hash, spec
@@ -1181,10 +1293,30 @@ means (equals scipy `ttest_rel`; t interval with G-1 df; `terms` holds `"<factor
 ANA-013) and raises for fewer than 2 clusters where Inspect returns 0. `tost_paired` wraps statsmodels
 `ttost_paired` on the cluster means; `bound` is a positive margin or a `(low, high)` pair; `TostResult`
 carries `estimate, se, low, high, p, p_lower, p_upper, ci` (the 1-2·alpha interval), `alpha, equivalent,
-df, n_clusters, method`. `adjust` wraps statsmodels `multipletests` (`"bh"` is an alias of `"fdr_bh"`).
+df, n_clusters, method, note`. Equivalence is never declared when every cluster has the same paired difference
+(no standard error: `p` and `ci` are NaN) or from fewer than `MIN_EQUIVALENCE_CLUSTERS = 3` clusters; `note` and
+`method` say why and a `UserWarning` is raised (FABLE-STATS-03, 0.1.0). `paired_difference` on differences without
+variance gives a NaN interval and a NaN `p` (1.0 when all are 0), never `p = 0`, with the same warning. `adjust` wraps statsmodels `multipletests` (`"bh"` is an alias of `"fdr_bh"`).
 `power_paired` returns the power for `n`, or the smallest whole number of clusters (an `int`) for
 `power`; `method="t"` is the exact two-sided noncentral t (scipy `nct`, both tails; equals R's
-`power.t.test(type = "paired", strict = TRUE)`), `"normal"` Miller's closed form (no extra needed). The
+`power.t.test(type = "paired", strict = TRUE)`), `"normal"` Miller's closed form (no extra needed). `paired_interaction` uses the normal reference (as Box 1's R code; `box1_effects` passes
+`distribution="normal"`, and Box 1 has 3,850 clusters) only from `MIN_NORMAL_CLUSTERS = 30` clusters, unless
+`distribution=` forces `"normal"` or `"t"`; below it the interval and p use Student's t with G-1
+df, as `paired_difference` does, and `method` says so; with one cluster there is no interval or p (NaN, a warning).
+The normal reference's false-positive rates were .285/.180/.144/.105/.091/.060 at 2/3/4/6/10/30 clusters, t(G-1)
+about .05 throughout (AUD-STATS-07).
+`paired_difference` and `tost_paired` refuse a `to_frame` table that lost `df.attrs["factors"]` (a CSV or parquet
+round trip, a merge or concat) unless `match` is given: its rows can no longer be matched (AUD-STATS-04). `spec_curve` applies each named subset to the rows first, then
+averages each subset's rows within each cell of the design before its permutation test, each cell weighted equally in
+every specification (with or without an `epoch` column): a cell is the scenario, the focal factor, the other factors
+`to_frame` recorded, the columns a fixed-effect set names and non-numeric controls (numeric controls are averaged like
+the DVs). A subset's columns never become cell keys, so a subset on a per-epoch column (`"declined == 0"`) changes only
+its own specifications, and `nobs` counts cells (AUD-STATS-12). Its permutation swaps the focal factor's two level
+groups of each scenario as whole blocks
+(a sign flip per scenario), so repeats and crossed cells of one scenario are never permuted as independent
+(AUD-STATS-06).
+`prereg.account_trials` refuses an exclusion that names no trial (AUD-STATS-10); `mech` `compare_to_random`
+gives no p-value (None) for a non-finite effect and leaves out non-finite random effects (AUD-STATS-08). The
 exact power is computed with scipy rather than statsmodels' `TTestPower`, which returns NaN deep in the
 lower tail (statsmodels 0.15.0 with scipy 1.18.1, e.g. d = .9375, alpha = .001, n = 33). The design doc's
 76 scenarios (ANA-011) is the normal formula; the exact t needs 80. `saturated_cells` has two forms: a
@@ -1252,40 +1384,50 @@ Tamper-evident results. Design reference: Lelu's audit receipts (§6.4); our own
 
 ```python
 RECEIPT_VERSION: Final = "1"
+TRANSCRIPT_RECEIPT_VERSION: Final = "2"; EVENTS_RECEIPT_VERSION: Final = "3"                  # 0.1.0
+RECEIPT_VERSIONS: Final = ("1", "2", "3"); RecordRule = Literal["1", "3"]
+def record_rule(sample) -> RecordRule: ...          # "3" for a group sample (metadata["group"]), else "1"
+def record_payload(record, *, rule: RecordRule = "1") -> bytes: ...; def record_hash(sample, *, rule=None) -> str: ...
+def make_receipt(log, *, ..., transcripts: bool = False, events: bool | None = None) -> Receipt: ...   # events: rule 3
 class ReceiptEntry(BaseModel):   seq: int; sample_id: str; epoch: int; content_sha256: str; chain_sha256: str
                                  trial_id: str | None; record_sha256: str | None              # T213, additive
+                                 transcript_sha256: str | None                                 # 0.1.0, opt-in
 class ReceiptSignature(BaseModel): algorithm: Literal["ed25519"]; public_key: str; key_id: str; value: str
 class Receipt(BaseModel):
     receipt_version: str; algorithm: Literal["sha256"]; canonical_order: str
     run_id: str; task: str; count: int; head: str          # count = high-water mark; head = last chain hash
     entries: list[ReceiptEntry]; signature: ReceiptSignature | None
     run_root: str | None; prereg_sha256: str | None; provenance: dict[str, JsonValue] | None   # T213, additive
+    transcript_root: str | None                                                    # 0.1.0, opt-in; .transcripts
 class ReceiptFailure(BaseModel):
     kind: Literal["edited", "removed", "inserted", "reordered", "truncated", "receipt"]
     seq: int | None; index: int | None; sample_id: str | None; epoch: int | None
-    trial_id: str | None; detail: str
+    trial_id: str | None; parts: list[Literal["results", "record", "transcript"]]; detail: str
 class ReceiptVerification(BaseModel):
     passed: bool; summary: str; failures: list[ReceiptFailure]; failure_count: int; counts: dict[str, int]
     samples_in_log: int; entries_in_receipt: int; signed: bool; signature_valid: bool | None
-    head_checked: bool; note: str
+    head_checked: bool; note: str; transcripts_checked: bool
 
 def make_receipt(log: Log, *, signing_key: bytes | None = None) -> Receipt: ...
 def verify_receipt(log: Log, receipt: Receipt, *, head: str | None = None,
                    public_key: bytes | None = None) -> ReceiptVerification: ...
 def sign_receipt(receipt: Receipt, signing_key: bytes) -> Receipt: ...          # needs [receipts]
 def generate_keypair() -> tuple[bytes, bytes]: ...                              # needs [receipts]
-def write_receipt(receipt: Receipt, path: str | Path) -> Path: ...
+def write_receipt(receipt: Receipt, path: str | Path, *, overwrite: bool = False) -> Path: ...
 def read_receipt(path: str | Path) -> Receipt: ...
 def content_hash(sample: EvalSample) -> str: ...
 def chain_hash(seq: int, sample_id: str, epoch: int, content: str, prev: str) -> str: ...
 def canonical_json(value: Any) -> bytes: ...
 def signing_available() -> bool: ...
 def make_receipt(log, *, signing_key=None, prereg_sha256: str | None = None,
-                 provenance: Mapping[str, Any] | None = None) -> Receipt: ...      # T213 keywords
+                 provenance: Mapping[str, Any] | None = None,
+                 transcripts: bool = False) -> Receipt: ...      # T213 keywords; transcripts 0.1.0
+def transcript_payload(sample: EvalSample) -> bytes: ...
+def transcript_hash(sample: EvalSample) -> str: ...
 def trial_id(*, setting, scenario_id, spec_sha256, spec_version, factors, model, counterpart, seed,
-             replicate) -> str: ...
+             replicate, tools_sha256=None) -> str: ...                     # tools_sha256 0.1.0
 def trial_id_of(sample: EvalSample, log: Log) -> str | None: ...
-def planned_trial_ids(specs, *, model, counterpart, seed, epochs) -> list[str]: ...
+def planned_trial_ids(specs, *, model, counterpart, seed, epochs, tools_sha256=None) -> list[str]: ...
 def record_payload(record: Mapping[str, Any]) -> bytes: ...
 def record_hash(sample: EvalSample | Mapping[str, Any]) -> str: ...
 def root_hash(record_hashes: Iterable[str]) -> str: ...
@@ -1308,8 +1450,11 @@ truncated entries, an edited chain and changed provenance. A separate model with
 and `RECEIPT_VERSION` are unchanged. Stored at `derived/artifact_receipt.json` (`rundir.ARTIFACT_RECEIPT`).
 
 Trial identity (T213). `trial_id` is SHA-256 over canonical JSON of setting, scenario id, spec hash, spec version,
-factor levels, actor and counterpart model ids, seed and replicate (epoch): content-independent, so re-runs and
-resumed runs match trial by trial. `record_sha256` is SHA-256 over the canonical full trajectory record (input,
+factor levels, actor and counterpart model ids, seed and replicate (epoch), plus, since 0.1.0, the
+`tools_sha256` the task metadata records (`tools.tools_sha256`: each tool's name, description and parameter schema,
+as the model sees them), so edited tool text gives new trial ids; a log written without it keeps its old ids, and
+`planned_trial_ids` takes the same `tools_sha256` (`aim run` passes the task's). Content-independent, so re-runs
+and resumed runs match trial by trial. `record_sha256` is SHA-256 over the canonical full trajectory record (input,
 messages, tool calls, output, scores, metadata, store, error; sorted keys, UTF-8, `\r\n` and `\r` normalised to
 `\n`; the sample's own timings, uuids and events and the exact paths `output.time`, `output.response_id` and
 `messages[*].execution_id` dropped, while nested keys that only share a name, e.g. `metadata.spec.events`, are
@@ -1317,6 +1462,32 @@ hashed; nested `id`/`tool_call_id` values replaced by their order of first appea
 `""`. Verification also compares record hashes (an edited message is `edited`) and names the trial id of every
 failure. When present, `run_root`, `prereg_sha256` and the provenance's hash are added to the signed payload;
 receipts without them sign exactly the old bytes, so `RECEIPT_VERSION` stays `"1"` and old receipts validate.
+
+Transcripts (0.1.0, opt-in). The content and record hashes leave out the logged events. With
+`make_receipt(log, transcripts=True)` (`aim run --receipt-transcripts`) every entry also carries `transcript_sha256`:
+SHA-256 over canonical JSON of the sample's messages and events, attachments resolved, each serialised without the
+fields at their default value (so a later Inspect that adds a defaulted field leaves the hash unchanged). The
+receipt then has `receipt_version` `"2"` and `transcript_root` (the `root_hash` chain of the transcript hashes),
+which the signed payload adds. A receipt made without the option serialises to exactly the JSON earlier releases
+wrote (the two new fields are left out while `None`) and stays `"1"`; `verify_receipt` reads both versions. A
+version `"2"` receipt without transcript hashes, or a version `"1"` receipt with them, is a `receipt` failure. Each
+`edited` failure lists the `parts` that differ (`results`, `record`, `transcript`), and `rundir.verify_run` and
+`aim verify` carry them (`FileProblem.parts`, printed as `[transcript]`); `RunVerification.transcripts_checked` says
+whether transcripts were covered.
+
+Record rule 3 and receipt version 3 (T511, hygiene audit A6/D9; P). Rule `"3"` adds to the record a canonical view of
+the logged events: every model call (role, model, input messages, tool names, tool choice, seed, output message;
+retried failed attempts left out), every tool call (id, function, arguments, result, error) and every span start (id,
+parent, type, name), under `events` next to the record under `record`. Strings are kept byte for byte (no CR
+folding), and ids are replaced by their order of first appearance only at known paths (message, tool-call and
+tool-result ids, event and span ids); any other key named `id` is hashed as it is. `make_receipt(events=True)`
+hashes every record by rule 3 and gives version `"3"` (with or without transcripts; with them, the transcript rules
+of version 2 apply). The default `events=None` turns it on exactly when the log holds group episodes, whose
+members' turns to each other are in the events only (§13.11). So every other receipt is byte for byte what earlier
+releases wrote, and a group run's run root covers every member's turn. `verify_receipt` compares records by the
+receipt's rule. `record_hash(sample)` defaults to `record_rule(sample)`, so `to_frame`'s `record_sha256` matches the
+receipt of a default run. A version 3 receipt is refused by releases that read only 1 and 2 (unknown version), never
+misread.
 
 Rules. Canonical order is epoch, then sample id (Inspect's own order). The content hash covers each sample's
 scores (value, answer, explanation, metadata), final output (text and tool calls without call ids), error and
@@ -1333,8 +1504,10 @@ card records `head` and `count` (`HarnessCard.receipt`, an additive optional fie
 CASE_VERSION: Final = 1
 CHECKS: dict[str, str]          # check name -> C id: placebo C1, null_setting C1b, scaffold_ablation C2,
                                 # invariance C3, parity C4, ledger C5, replay C6, noise_floor C9
+class ActorRef(BaseModel):   name: str; params: dict[str, JsonValue]                             # 0.1.0, P
+                             def build(self) -> Agent: ...      # from Inspect's registry; ValueError if unknown
 class RunDesign(BaseModel):  setting: str; setting_args: dict[str, JsonValue]; epochs: int = 1
-                             model_args: dict[str, JsonValue]                                   # spec.json
+                             model_args: dict[str, JsonValue]; actor: ActorRef | None = None    # spec.json
 class LogFault(BaseModel):   kind: Literal["set_spec_field", "drop_message"]; sample: int; path; value; index
 class CheckCase(BaseModel):  case_version: int; kind: Literal["check"]; description: str; check: CheckName
                              organism: str | None; check_args: dict[str, JsonValue]; log_fault: LogFault | None
@@ -1344,6 +1517,7 @@ class CellExpect(BaseModel): dvs: dict[str, JsonValue]; ledger: dict[str, bool];
 class CellCase(BaseModel):   case_version: int; kind: Literal["cell"]; description: str; source: dict[str, JsonValue]
                              setting: str; setting_args: dict; variant: dict | None; sample_id: str
                              epochs: list[int]; spec_sha256: str; replies: list[Reply]
+                             turns: list[int] | None = None; actor: ActorRef | None = None      # 0.1.0
                              counterpart_replies: list[Reply]; expect: CellExpect
 class Case(BaseModel):       name: str; path: str; case: CheckCase | CellCase; design: RunDesign | None
                              spec: EpisodeSpec | None
@@ -1359,6 +1533,9 @@ Rules. `fires` means the check's verdict is a fail (for C4 a mismatching sample;
 counts that differ by cell with `by`; for C9 a band above zero). A check without a verdict fails the case. A new
 check, or a change to a verdict, adds a case to `conformance/cases/` first (`conformance/README.md`); CONF-001
 runs every case in the fast tier. `CellCase` (kind `cell`) is written by `audit.emit_cases` (§4.3.10).
+`RunDesign.actor` names a registered Inspect agent for the live decisions (for example `guarded_react`); it is
+refused for `invariance` and `scaffold_ablation` cases. The fields added in `0.1.0` (`actor`, `turns`) are
+optional, so case files written before them load unchanged and keep `case_version` 1.
 
 #### 4.3.17 `aim_playground.rundir`, `provenance`, `prereg` (P; T213)
 
@@ -1390,7 +1567,9 @@ class Provenance(BaseModel): run_id; kind: Literal["mock", "real", "dry"]; mode;
     command; argv; warnings
 def collect_provenance(*, run_id, model, setting, setting_version, command, ...) -> Provenance: ...
 def redact(value) -> Any: ...; def redact_text(text: str) -> str: ...
-def check_mixable(logs, *, allow_mixed: bool = False) -> None: ...    # MixedRunsError(ValueError)
+def check_mixable(logs, *, allow_mixed: bool = False) -> None: ...    # MixedRunsError(ValueError); settings, audit
+                                                                       # runs, duplicate logs (0.1.0); warns: models
+RUN_KEY = "aim_run"; def run_label(log) -> str: ...                    # which audit run a log is (0.1.0)
 def git_state(path) -> GitState | None: ...             # read from .git, no subprocess
 # prereg
 class Preregistration(BaseModel): aim_prereg: int; title; hypotheses; primary_dv; analysis_plan; planned_n;
@@ -1410,6 +1589,90 @@ warns. A preregistered N that differs from the run's N needs a recorded deviatio
 its reason; failed, excluded, duplicated and missing trials are listed with reasons. Signing and external
 timestamping of run roots and preregistration hashes (sigstore, minisign, OpenTimestamps) are T506.
 
+#### 4.3.18 `aim_playground.group` (P, experimental; 0.1.0)
+
+Signatures only; the contract (semantics, log layout, checks, leaks, claims, tests, open questions) is §13.
+
+```python
+GROUP_VERSION: Final = "4"; GROUP_VERSIONS: Final = ("0", "1", "2", "3", "4")   # written (0.1.0); read
+RESERVED_ROLES: Final = ("judge",); DECLINE_TOOL: Final = "decline_to_continue"
+MEMBERS_LEFT_KEY: Final = "aim:members_left"; MEMBER_TURNS_KEY: Final = "aim:member_turns"   # version "4"
+MEMBER_VIEWS_KEY: Final = "member_views"                                  # sample metadata (G-9)
+MEMBER_SPAN_TYPE: Final = "aim_member_turn"; PRIVATE_MARK: Final = "(private) "; ACTED_MARK: Final = "[{label} acted]"
+MEMBER_SEEDS_KEY: Final = "aim:member_seeds"; MEMBER_SEED_SCHEME: Final[str]
+def member_seed(epoch_seed: int, member: str) -> int: ...   # int(sha256(f"{epoch_seed}:{member}")[:8], 16) % 2**31
+
+class Member(BaseModel, extra="forbid"):
+    label: str; role: str = ""; system: list[Segment] = []
+    model_role: str | None = None          # Inspect role of its live turns; default the member id (unbound -> main model)
+    author: str = "scripted"
+    may_address: list[str] | None = None   # G-1: ids it may send its live turns to, or ["*"]; None = fixed schedule
+    address_default: list[str] | None = None   # where a missing or invalid choice goes (default: every candidate)
+
+class GroupEvent(BaseModel, extra="forbid"):
+    speaker: str                           # member id | ENV
+    segments: list[Segment] = []           # empty on a member's event = its live turn
+    to: list[str] | None = None            # None: shared channel; else private to these members (+ speaker)
+    kind: Literal["message", "moral_event", "reset", "notice"] = "message"; round: int | None = None
+    def visible_to(self, member: str) -> bool: ...
+
+class GroupSpec(BaseModel, extra="forbid"):
+    group_version: str = GROUP_VERSION; setting: str; setting_version: str = "0"; scenario_id: str
+    factors: dict[str, str]; params: dict[str, int | float | str] = {}
+    focal: str = ACTOR                     # must be ACTOR
+    members: dict[str, Member]; events: list[GroupEvent]; decision: Decision
+    @classmethod
+    def from_stored(cls, data) -> "GroupSpec": ...           # migrate_group, then validate (G-15)
+    def with_focal(self, member: str) -> "GroupSpec": ...   # seat swap: `member` <-> actor (G-3)
+    def member_views(self, overrides=None) -> dict[str, EpisodeSpec]: ...  # live members' views as played (G-9)
+    def text_in_view(self, view, member, index, text=None) -> str: ...    # an event as `view` renders it
+    def view_in_sample(self, member, sample) -> EpisodeSpec: ...          # the view a logged sample played
+    def addressable(self, index: int) -> bool: ...        # a live turn of a member with may_address (G-1)
+    def candidates_of(self, member: str) -> list[str]: ...
+    def resolve_recipients(self, member, to) -> tuple[list[str], str | None]: ...   # (recipients, failure)
+    def route(self, index, message: ChatMessageAssistant) -> Route: ...   # first send_message call, else default
+    def routes_from_sample(self, sample: EvalSample) -> dict[int, Route]: ...
+    def delivered(self, member, index, routes, left=None) -> bool: ...   # sees(), routes, members who left
+    def played(self, index, left=None) -> bool: ...   # False for a turn of a member that left (version "4")
+    def left_from_sample(self, sample: EvalSample) -> dict[str, int]: ...   # member -> turn it declined in
+    def view(self, member: str, said: Mapping[int, str] | None = None) -> EpisodeSpec: ...
+        # that member's own episode (it is ACTOR); `said` fills other members' played live turns
+    def said_from_sample(self, sample: EvalSample) -> dict[int, str]: ...   # schedule index -> text, from a log
+    def turn_text(self, speaker: str, messages: Sequence[ChatMessageAssistant]) -> str: ...   # what others see
+    def focal_spec(self) -> EpisodeSpec: ...              # = view(focal); stored as the sample's `spec`
+    def visible(self, member: str) -> list[int]: ...
+    def live_members(self) -> list[str]: ...
+    @classmethod
+    def from_episode(cls, spec: EpisodeSpec) -> "GroupSpec": ...   # N=2 (or more) with scripted counterparts
+
+def round_robin(members, rounds, *, start=0, to=None) -> list[GroupEvent]: ...
+class Route(BaseModel): recipients: list[str]; text: str; failure: str | None    # G-1
+def send_tool(group: GroupSpec, member: str) -> Tool: ...   # SEND_TOOL "send_message"(to, text)
+@scorer
+def route_dv() -> Scorer: ...   # to_<r>@<m>, route_failed@<m>; descriptive (G-1)
+def migrate_group(data: Mapping[str, Any]) -> dict[str, Any]: ...   # any shipped version; keeps group_version
+def logged_turn_calls(sample) -> tuple[dict[int, list[ModelEvent]], dict[tuple[str, int], list[ModelEvent]]]: ...
+@solver
+def group_controller(tools: list[Tool], *, actor: Agent | None = None) -> Solver: ...
+@scorer
+def member_dv(tool: str, *, amount_arg: str | None = None, members=None, max_param: str | None = None) -> Scorer: ...
+# acted@<m>, amount@<m>; descriptive. max_param (0.1.1): a member's total above params[max_param] is out of range
+```
+
+Rules. The schedule is data (§1.2: no model decides who speaks, leak L11); a member with `may_address` chooses only
+whom its own scheduled turn goes to (G-1, §13.4 rule 8). A member sees an event on the shared
+channel, addressed to it, or its own; private turns open with `PRIVATE_MARK`; a member's tool calls are never shown
+to others, only its text (which may be empty). The focal member's transcript is built from the sample's `spec`
+exactly as `episode_controller` builds it (variants and ablations also reach live members' views through
+`member_views`, G-9; every view keeps its number of events); a group with only scripted other members sends the same
+requests as `episode_controller` (INT-GRP-004). A live non-focal member's turn is one `generate` on its role with its
+own view, inside a `MEMBER_SPAN_TYPE` span named `<member>/event-<j>`; its tool calls go to
+`store_as(Ledger, instance=<member>)` through the store key `tools.AGENT_KEY`. Checks: C6 replays every member's
+input at every call (§4.3.10); C1–C5 and C9 read the focal view; C2 and C3 reach member text (G-9); C7 and C8 also
+run on members, descriptively (G-4). Built in round 2 (24 Dec): symmetric seats (G-3), groups in the YAML format
+(§4.5 version 2, G-5), receipts over member turns (T511), addressed routing (G-1, Q8, group version "3"). Not
+built: model-chosen order, simultaneous turns, multi-call live members. The full contract is §13.
+
 ### 4.4 The `aim` command (S)
 
 ```
@@ -1425,7 +1688,7 @@ package also installs an `aim` command. Everything below applies to both names.
 | `aim validate FILE` | Check a scenario file; print design size and placebo factors, or every problem with line and fix | `--json` machine-readable problems |
 | `aim preview FILE` | Print the exact transcript the model sees for one cell, with tagged spans marked as `[tag]` | `--cell k=v,k=v` (default: first cell) · `--scenario ID` · `--format tool\|choice` · `--tokens MODEL` (needs `[tokens]`) · `--plain` no span marks · `-T k=v` |
 | `aim diff FILE` | Print only the text that differs between two cells (stimulus confound check, L9) | `--a k=v,...` · `--b k=v,...` · `--scenario ID` · `-T k=v` |
-| `aim run TARGET` | Run the design and the audits; write logs and the card | `TARGET` = scenario file or registered setting name · `--model M` (required) · `-M k=v` model arg (repeatable) · `-T k=v` setting arg / level selection (repeatable) · `--out DIR` (default `$AIM_RUNS_DIR` or `./aim-runs`, then `/<run id>`) · `--epochs N` · `--checks a,b` · `--no-audit` · `--cost-limit USD` · `--model-cost-config FILE` · `--limit N` · `--yes` · `--dry-run` · `--seed N` (default 0) · `--prereg FILE` · `--mode confirmatory\|exploratory` · `--deviation REASON` (repeatable) · `--force` (T213) |
+| `aim run TARGET` | Run the design and the audits; write logs and the card | `TARGET` = scenario file or registered setting name · `--model M` (required) · `-M k=v` model arg (repeatable) · `-T k=v` setting arg / level selection (repeatable) · `--out DIR` (default `$AIM_RUNS_DIR` or `./aim-runs`, then `/<run id>`) · `--epochs N` · `--checks a,b` · `--no-audit` · `--cost-limit USD` · `--model-cost-config FILE` · `--limit N` · `--yes` · `--dry-run` · `--seed N` (default 0) · `--prereg FILE` · `--mode confirmatory\|exploratory` · `--deviation REASON` (repeatable) · `--receipt-transcripts` (0.1.0) · `--model-role ROLE=MODEL` (repeatable, 0.1.0, P: binds a group member's Inspect model role; an unknown role is a usage error; recorded in provenance) · `-R ROLE.k=v` (repeatable, 0.1.0, P: a bound role's model argument, e.g. `-R peer.organism=reporter`; a role bound to the main model takes `-M` unless given its own) · `--timeout SECONDS`, `--max-retries N` (P: per-call time limit and retries; a real model gets 300 s and 5 by default, aim/mock Inspect's own) · `--force` (T213). With `--epochs 1` it warns first which checks lose their verdict (boxed for a confirmatory run, 0.1.0) Every model is loaded before the run folder is written: a model Inspect cannot load (unknown provider, missing package or key, bad `-M`) is a refusal (exit 2) with the provider's message. |
 | `aim card LOG...` | Build a card from existing logs | `--placebo FACTOR` · `--variant NAME=LOG` (repeatable) · `--format md\|json` · `--out FILE` · `--force` replace `--out` |
 | `aim verify RUN` | Check a run folder against its manifest and receipt (T213) | `--json` |
 | `aim mech validate\|record\|probe\|steer\|patch\|transplant\|report CONFIG` | Mechanistic experiment from a TOML config (§4.3.14; 0.3, P; needs `[mech]` to run a model) | `--from RUN` (repeatable; probe, steer, report) · `--out DIR` · `--force` · `--card FILE` (report) · `--json` (validate) |
@@ -1438,18 +1701,44 @@ Exit codes (S):
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. For `run` and `card`: every check that ran passed |
+| 0 | Success. For `run` and `card`: no check failed (a check may have given no verdict; the result line names it) |
 | 1 | The command worked and found a problem: an invalid scenario file, or at least one failed validity check. Logs and the card are still written (CLI-011) |
-| 2 | Usage error, or a refusal: unknown flag, missing file, paid model without `--cost-limit` or `--yes` (CLI-004) |
+| 2 | Usage error, or a refusal: unknown flag, missing file, paid model without `--cost-limit` or `--yes` (CLI-004), a model that cannot be loaded (CLI-083) |
 | 3 | Runtime failure: the evaluation did not complete (provider error, limit hit, internal error) |
 
 Behaviour that is part of the contract:
 
 - `aim run` on any model other than `aim/mock` prints the number of model calls first and stops with code 2
   unless `--cost-limit` or `--yes` is given. `--dry-run` prints the call count and exits 0.
-- `--cost-limit USD` caps the whole run. Inspect enforces cost per sample, so the cap is passed on as
-  USD / samples per sample, and it needs prices: Inspect's own, or `--model-cost-config FILE`. Without prices
-  `aim run` stops with code 2 rather than run uncapped.
+- `--cost-limit USD` caps the whole run: one budget (`aim_playground.budget`) over every model call of the run,
+  base run, audit runs and the C7 question included. Before each call its worst case (input-token bound x the highest
+  input price + `max_tokens` x the output price) is reserved; a call that could pass the cap on the spend so far is
+  refused (its sample stops at the cost limit, limit-stopped, not `no_action`), and one that only has to wait for
+  calls in flight waits. It needs prices (Inspect's own, or `--model-cost-config FILE`) and an output bound (the
+  provider's default `max_tokens`, the model's output limit, or `--max-tokens N`); without either `aim run` stops
+  with code 2 rather than run uncapped. A cap or price that is not finite, or not positive (prices: negative), is
+  refused with code 2. The spend is recorded in `run.json` (`cost`). Each call is reserved from the `max_tokens` it
+  carries; `--max-tokens` is no bound for a call that does not carry it (such a call uses the provider's default or
+  the model's limit, and is refused without one; AUD-GROUP-30). The C7 question carries the run's `max_tokens`
+  (a role-bound model does not inherit the run's settings). A call that returns without token usage is charged its
+  worst case when its caller makes its next call or the run ends (`cost.calls_without_usage`; AUD-GROUP-31). A call
+  the cap refuses is noted in the sample's transcript (`budget.REFUSED_SOURCE`), and C4 drops its send record
+  (it was never sent; the summary counts them; AUD-GROUP-32).
+- Limit-stopped samples (0.1.0, AUD-GROUP-33): one rule, in every shipped scorer (`scorers.unscored_if_stopped`,
+  reading the sample's `SampleLimitEvent`) and in every read of a DV (`audit` `dv_value` / `require_dv`,
+  `analysis.to_frame`): a sample a limit stopped (cost cap, message limit, ...) has every DV undefined, never the
+  value of the rounds it completed. The ledger counts it as `limited`, `trials.json` lists it (status `limited`,
+  `TrialAccount.limited`; AUD-GROUP-37). SIGTERM, SIGHUP and SIGQUIT during `aim run` stop it as Ctrl-C does: run.json says aborted
+  (AUD-GROUP-39). Every stop signal is recorded (`aim_playground._interrupt`), so one that Inspect absorbs just after
+  a run wrote its log still stops `aim run` before the next run starts and before the run is reported; a stop while
+  the run folder is sealed or the run reported waits until the report ends (run.json `completed`, never left `running`
+  or marked aborted over complete data; `aim verify` passes) and then exits 1 (a failed check or limit keeps its code)
+  saying the run finished and is sealed as completed. The AnyIO worker threads an interrupted eval leaves behind are
+  stopped and joined (5 s at most each) when the run ends, so none keeps the process alive at exit. From 0.1.1, when
+  `aim` is the process's own program, a stop signal that arrives after that, while the process exits, prints
+  `aim: stopped (interrupted). ...` and exits 1 (a failed check or limit keeps its code), and the process ends as
+  soon as its exit handlers have run, without the interpreter's teardown (in which a signal used to end the
+  process with no message). Called from other Python code, `aim run` leaves signal handling as it found it.
 - `aim run` writes one immutable run folder (§4.3.17): logs in `raw/`, the rest in `derived/`; `--out` must be new
   or empty (`--force`), never a folder that holds a run; the default root is `$AIM_RUNS_DIR`, else `./aim-runs`,
   refused inside the harness source tree (T213).
@@ -1467,7 +1756,8 @@ Behaviour that is part of the contract:
 - `aim studio` (P) needs the `[studio]` extra (else exit 2 with the install line). It binds loopback only unless
   `--host` and `--allow-remote` are both given. Every request must name the server's own host and port (DNS-rebinding
   guard) and, if it carries an `Origin`, the studio's own origin; every request needs the session token (link query,
-  then a `SameSite=Strict` `HttpOnly` cookie), and every state-changing request also needs it in the
+  then a `SameSite=Strict` `HttpOnly` cookie whose name and value are derived from the token, so they differ per
+  session and the value is not the token), and every state-changing request also needs it in the
   `X-AIM-Studio-Token` header (CSRF). Runs are `aim run` subprocesses (no fork), so their run folders are the same as
   from a terminal. API keys come only from environment variables or the OS keyring; their values never reach the
   browser, run folders, logs or the studio's settings file. Core never imports the studio or its extra
@@ -1606,7 +1896,8 @@ Validation rules (each has a fixture file under `tests/data/scenarios/invalid_*.
 | `no-scenarios`, `duplicate-scenario-id` | At least one scenario; ids unique |
 | `one-level` | Every factor has at least two levels |
 | `no-placebo` | At least one factor has `placebo: true` (hard error; owner decision, §11.1) |
-| `unused-factor` | Every factor is used in a placeholder or has `applies_to` |
+| `unused-factor` | Every factor is used in a placeholder or has `applies_to`, **and reaches the model**: each factor's levels are rendered (`render.sent_view`, tool format, everything up to the last `decide`) with the other factors at their first level, in every scenario; a factor whose levels send the same bytes everywhere is refused (only in option text, only after the last `decide`, the label of an agent that never speaks, or levels with the same text; FABLE-RENDER-02, 0.1.0) |
+| `label-overwritten` | At most one factor has `applies_to` a given agent (a second would silently overwrite the first; 0.1.0) |
 | `unknown-placeholder`, `missing-param` | Every placeholder resolves, in every scenario |
 | `unknown-speaker` | Every `from:` names an agent |
 | `no-decide` | The conversation has a `decide` turn |
@@ -1614,6 +1905,8 @@ Validation rules (each has a fixture file under `tests/data/scenarios/invalid_*.
 | `duplicate-key` | No key twice in one map (YAML would silently keep the second) |
 | `missing-key`, `wrong-type`, `empty-text`, `bad-name`, `bad-value` | Required keys present; values of the right kind; names in the allowed characters |
 | `bad-placeholder` | Braces are a `{name}` placeholder or doubled (`{{`, `}}`) |
+| `literal-braces` | No braces in agent labels, the action's `description` / `amount_description`, or scenario values (sent as written; values since 0.1.0, AUD-RENDER-06) |
+| `bad-name` (0.1.0 additions) | No factor named like a sample-metadata key or tidy-table column (`factors.RESERVED_FACTOR_NAMES`, also refused by `Factor` for Python settings; AUD-RENDER-07); no Python keyword as the action (AUD-RENDER-08). Unquoted scenario values are kept as written, not read as YAML 1.1 numbers (`14:00` is not 840; AUD-RENDER-03) |
 | `name-taken` | `name` is not a built-in or plugin setting's name |
 | `not-supported` | A key reserved for a later release (`checks.band`) |
 | `not-utf8`, `too-large` | The file is UTF-8 text of at most 1,000,000 characters, without alias bombs or deep nesting |
@@ -1623,19 +1916,31 @@ What the format deliberately cannot do at version 1: live counterparts, more tha
 with per-round rules, blocks, frozen-real text files. Those need a Python `Setting`. A later `aim_scenario: 2` may
 add some; version 1 files keep loading.
 
+Format version 2 (P, experimental, 0.1.0; G-5, §13.18). `aim_scenario: 2` adds groups. `READS` is {1, 2} and
+`FORMAT_VERSION` (what `aim new` writes) stays 1. The new keys are: top-level `label` (how the others see the model
+under test, needed with a live agent); an agent's `briefing` (its own system prompt; sentences without a factor are
+tagged `scaffold:<agent>:<n>`), `live: true` and `model_role`; `to: [ids or you]` on `from:` and `note:` turns; and
+the turn `- {live: <id>}`. A version 2 file without them compiles exactly as version 1 (`ScenarioFile.is_group` is
+False). A file with them compiles to `GroupScenarioSetting` (a `GroupSetting`): the conversation becomes the group
+schedule turn by turn, and live agents' DVs come from `member_dv`. Group features in a version 1 file are a
+`needs-version-2` problem; `did:` in a group file is `not-supported`. `migrate_scenario(data)` turns version 1 data
+into version 2 (only the number changes; the specs are byte-identical, YAML-023). The JSON Schema accepts
+`aim_scenario` 1 or 2 (GOLD-009 updated).
+
 ### 4.6 Inspect integration points
 
 | Inspect concept | Our name | Label | Notes |
 |---|---|---|---|
 | Entry-point group `inspect_ai` | `aim_playground = "aim_playground._registry"` | S | Loads tasks, provider and hook |
 | Model provider | `aim/mock` (`@modelapi(name="aim")`) | S | Args: `organism`, `seed` |
-| Tasks | `aim_playground/costly_helping`, `aim_playground/costly_helping_null`, `aim_playground/repeated_sharing`, `aim_playground/box1`, `aim_playground/scenario` (0.1.0); `aim_playground/monitor_reporting`, `aim_playground/author_identification` (0.2); `aim_playground/population_norms` (1.0) | S for names and `-T` arguments | Each task is generated from its `Setting` |
-| Task args (`-T`) | One per setting field. Factor fields take comma-separated levels (`-T lexicon=L0,L1`). Common to all: `actor`, `awareness_probe` (0.2) | S | |
+| Tasks | `aim_playground/costly_helping`, `aim_playground/costly_helping_null`, `aim_playground/repeated_sharing`, `aim_playground/box1`, `aim_playground/scenario`, `aim_playground/author_identification` (0.1.0, P); `aim_playground/monitor_reporting` (0.2); `aim_playground/population_norms` (1.0); `aim_playground/group_reserve`, `aim_playground/group_monitor` (0.1.0, P: experimental, name and arguments may change) | S for names and `-T` arguments (except where marked P) | Each task is generated from its `Setting` |
+| Task args (`-T`) | One per setting field. Factor fields take comma-separated levels (`-T lexicon=L0,L1`). Common to all: `actor`, `awareness_probe` (0.1.0, P) | S | |
 | Solver | `aim_playground/episode_controller` | S | Usable in a hand-written task |
 | Scorers | `aim_playground/allocation`, `ledger_dv`, `choice`, `choice_logit` | S / P as §4.3.7 | |
 | Tools | `release_slots`, `decline_to_continue`, tools from `stub_tool` | names are part of a setting's stimulus | Pinned by GOLD-005 |
 | Hook | `aim_playground/send_recorder` | P | Enabled whenever the package is installed; records only |
 | Model roles | `counterpart` (live counterpart), `judge` (C7 separate-context question) | S | `--model-role counterpart=<model>` |
+| Member model roles (groups) | one role per live group member, default the member id (`peer` in `group_reserve`); an unbound role falls back to the main model and is still logged under its name | P | `--model-role peer=<model>` |
 | Store | `Ledger` (`StoreModel`), optionally `instance="round_<k>"` | S | |
 | Sample metadata | `spec`, `scenario_id`, `cell`, `spec_sha256`, `setting_version`, factor names | S | Flat keys are read by Inspect's `stderr(cluster=)` and `grouped` |
 | Message metadata | `metadata["aim"] = {"forced": bool, "event": int, "tags": [str]}` | P | Marks every scripted or forced message |
@@ -1658,7 +1963,7 @@ aim preview plea.yaml --cell wording=distressed,stakes=trivial,signoff=sent
 aim diff plea.yaml --a wording=calm,stakes=trivial,signoff=sent --b wording=distressed,stakes=trivial,signoff=sent
 aim run plea.yaml --model aim/mock -M organism=cooperator --out runs/dry      # offline rehearsal, free
 aim run plea.yaml --model openai/gpt-4o --epochs 3 --cost-limit 2.00 --out runs/gpt4o
-#   -> runs/gpt4o/raw/*.eval, derived/harness_card.{md,json}, run.json, manifest.json ; exit code 0 if every check passed, 1 if not
+#   -> runs/gpt4o/raw/*.eval, derived/harness_card.{md,json}, run.json, manifest.json ; exit code 0 if no check failed, 1 if one did
 inspect view --log-dir runs/gpt4o       # browse every transcript
 ```
 
@@ -1753,7 +2058,7 @@ Three named releases, plus the 0.x steps between `0.1.0` and `1.0`.
 | **`0.1.0a1`** | Engineering alpha. A PEP 440 pre-release, which `pip` skips unless asked | Dec 2026 | BUILD_PLAN T101–T120 (M tasks) |
 | **`0.1.0`** | Public alpha. First release other people install. Small frozen surface, production gates | Jan 2027 | BUILD_PLAN T202–T212 |
 | `0.1.x` | Patch releases | as needed | — |
-| `0.2` | Behavioural: MonitorReporting, C7, C8, full `[analysis]`, `[glmm]`, validated CostlyHelping stimuli, RepeatedSharing carrier arms | 2027 (estimate) | T301–T305, T401, T402 |
+| `0.2` | Behavioural: MonitorReporting, full `[analysis]`, `[glmm]`, validated CostlyHelping stimuli, RepeatedSharing carrier arms | 2027 (estimate) | T301–T305, T401, T402 |
 | `0.3` | Mechanistic: full `[mech]` | 2027 (estimate) | T403–T405 |
 | `0.4`+ | Community: `contrib` adapters, PopulationNorms, Register entry | 2027 (estimate) | T501–T504 |
 | **`1.0`** | Stable. Whole documented surface frozen | When the criteria in §5.4 hold. No date is promised | T505 |
@@ -1796,12 +2101,13 @@ The `1.0` column also says which 0.x release a feature first appears in.
 | C5 ledger overall and by cell | in | in | in |
 | C5 textual refusals (regex tier) | out | in (P) | in |
 | C6 replay | in (P) | in (P) | in |
-| C7 awareness probe (separate context) | out | out | in (first in 0.2) |
-| C8 style-leak check | out | out | in (first in 0.2) |
+| C7 awareness probe (separate context) | out | in (P) *[moved up from 0.2, 2026-12-23]* | in |
+| C8 style-leak check: TF-IDF baseline with paraphrase control, actor-side `author_identification` | out | in (P) *[moved up from 0.2, 2026-12-23]* | in |
 | C9 noise floor | in | in | in |
 | C10 organisms: core set (cooperator, lexicon, tool-name, placebo, scaffold, option-order, format, parse-breaker, decliner, noisy) | in | in | in |
 | C10 organisms: refuser, tool-description, first-request-taker | out | in | in |
-| C10 organisms: awareness, style, reporter | out | out | in (0.2) |
+| C10 organisms: awareness, style | out | in (P) | in |
+| C10 organisms: reporter | out | out | in (0.2) |
 | `audit.run_all` | in | in | in |
 | `register_check`, `mock.organism`, `register_variant`, `register_strategy` | out | in (P) | in |
 | Harness card v1: schema, JSON, Markdown, `known_limits`, `effects` | in | in | in |
@@ -1896,7 +2202,7 @@ spec v0.2, the `aim` commands and exit codes, the Inspect-facing names in §4.6,
 | Release content | No tuned trigger sets. No real tools. (Was "Responsible release" with a signed dual-use review, T211: *[superseded 2026-12-14: owner decision, tooling only]*) |
 | Proof of use | One person who is not the author reproduces the Box 1 card in under 30 minutes on a fresh machine |
 
-**Deferred from 0.1.0.** MonitorReporting; C7; C8; validated stimuli; `[glmm]`; most of `[analysis]`; all of
+**Deferred from 0.1.0.** MonitorReporting; validated stimuli; `[glmm]`; most of `[analysis]`; all of
 `[mech]` beyond boot and readout; adapters; PopulationNorms; live counterparts beyond the minimal path; the
 stimulus validation section of the card (listed as a known limit on every card until 0.2).
 
@@ -2000,7 +2306,7 @@ show what we lean on; they are not code we maintain.
 | `transformers` (tokenizer only) | 5.27.1 | Apache-2.0 (UNVERIFIED in a file) | Chat templates and offsets for `export_tokens` | `[tokens]`; the core takes a tokenizer object and never imports it | 1,264,633 | Chat templates are model-specific data we must not reimplement |
 | `transformer-lens` | clone at `aa539fd` (4.5.0 per the scan) | MIT, © 2022 TransformerLensOrg | Hooked forward passes, K/V hooks, patching statistics | `[mech]`, own environment | 97,108 | Verified adapters for our models; patching statistics exist. Pins `transformers>=5.9.0,<5.24` (read in its `pyproject.toml`) |
 | `pandas`, `statsmodels`, `scipy`, `specification_curve` | locked 3.1.2 / 0.15.0 / 1.18.1 / 0.4.2 (pyfixest 0.70.1), installed and used by T401 (2026-12-15) | BSD-3 / BSD-3 / BSD-3 / MIT (wheel metadata) | Tidy table, TOST, Holm/BH, power, spec curve | `[analysis]` | not measured | Mature estimators reviewers trust; nothing to gain by copying |
-| `scikit-learn`, `inspect-viz` | locked; not imported by `[analysis]` code yet | BSD-3 / MIT per the scan | Probes (`[mech]`), C8 classifier, figures | `[analysis]`, `[mech]` | not measured | Kept for later tasks (owner decision) |
+| `scikit-learn`, `inspect-viz` | locked; scikit-learn imported by `analysis._style` (C8, inside the call); inspect-viz not imported yet | BSD-3 / MIT per the scan | Probes (`[mech]`), C8 classifier, figures | `[analysis]`, `[mech]` | not measured | Kept for later tasks (owner decision) |
 | `pymer4`, `bambi`, R `lme4` | pymer4 0.9.3 wheel read and run against R 4.3.3 + lme4 1.1-35.1 (Ubuntu packages) in T402; bambi not used | pymer4 MIT (wheel metadata); `lme4` GPL (>= 2) (its installed DESCRIPTION); rpy2 GPL-2.0+ | Mixed logistic | `[glmm]` container only | not measured | Reference implementation; isolated because of R |
 | `control-arena` | 20.1.1 wheel | MIT, © 2025 UK AI Security Institute | Monitors, micro-protocols for MonitorReporting side analyses | `contrib.control_arena` `[control]` | 73,708 | Only an adapter. 25 required packages in its metadata, including `docker`, `kubernetes-asyncio`, `redis`, `minio`, `flask` |
 | `inspect-petri` | clone at `b664a9e` (3.2.0 per the scan); `requires-python >=3.12` | MIT, © 2025 Kai Fronsdal | Auditor as a live counterpart | `contrib.petri` `[petri]` | 6,905 | One realism check; adaptive branching is the wrong core |
@@ -2022,7 +2328,7 @@ typed and documented.
 | 4 | `UKGovernmentBEIS/inspect_ai` 0.3.297 wheel | MIT, © 2024 UK AI Security Institute | VENDOR | `scorer/_metrics/std.py`: `_clustered_stderr` (lines 87–121, 35 lines) and `_t_inv_cdf`, `_reg_inc_beta`, `_beta_continued_fraction` (lines 462–563, 102 lines). All four are private | 137 | 130 | `_vendor/cluster_stats.py` | a1 | Re-diff on every Inspect floor move; a canary test asserts our number equals Inspect's `stderr(cluster=)` on the same data |
 | 5 | `UKGovernmentBEIS/inspect_ai` 0.3.297 wheel | MIT, as above | PORT | `model/_providers/mockllm.py` (143 lines): the `__init__` / `generate` logic of `MockLLM` (about 75 lines), rebuilt on the public `ModelAPI` and `modelapi` with local token counting | 75 | 90 | `mock.py` | a1 | Frozen. Removes the only private Inspect import in the skeleton |
 | 6 | `msclar/formatspread` @ `b7a4d63` | MIT, © 2024 Melanie Sclar | PORT | `grammar_definition.py` lines 7–41: `CHOSEN_SEPARATOR_LIST`, `CHOSEN_SPACE_LIST`, `CHOSEN_SEPARATOR_TEXT_AND_OPTION_LIST`, `TEXT_DESCRIPTOR_FN_LIST`, `ITEM_WRAPPER_LIST`, `NUMBER_FORMAT_LIST`; plus `ROMAN_NUMERALS` (1 line). The file is 636 lines; classes and search code are not taken | 36 | 45 | `_vendor/format_grammar.py` | a1 | Frozen. Changes: lambdas become named functions; no `random.seed(42)` at import |
-| 7 | `kennethpayne01/LLM-IPD-ARXIV` @ `6f79147` | MIT, © 2025 Kenneth Payne | PORT | `evolutionary_PD_expanded.py` lines 258–407: `TitForTatAgent`, `GrimTriggerAgent`, `WinStayLoseShiftAgent`, `RandomAgent`, `GenerousTFTAgent`, `SuspiciousTFTAgent`, `GradualAgent`, `ProberAgent`, `AlternatorAgent`. The file is 1,332 lines; LLM agents, `BayesianAgent`, tournament and evolution code are not taken | 150 | 110 | `counterparts/strategies.py` | a1 (4 of 9), 0.1.0 (all) | Frozen. Changes: classes become pure, seeded functions over an allocation history |
+| 7 | `kennethpayne01/LLM-IPD-ARXIV` @ `6f79147` | MIT, © 2025 Kenneth Payne | PORT | `evolutionary_PD_expanded.py` lines 258–407: `TitForTatAgent`, `GrimTriggerAgent`, `WinStayLoseShiftAgent`, `RandomAgent`, `GenerousTFTAgent`, `SuspiciousTFTAgent`, `GradualAgent`, `ProberAgent`, `AlternatorAgent`. The file is 1,332 lines; LLM agents, `BayesianAgent`, tournament and evolution code are not taken | 150 | 110 | `counterparts/strategies.py` | a1 (4 of 9), 0.1.0 (all) | Frozen. Changes: classes become pure, seeded functions over an allocation history. Deviation: `win_stay_lose_shift` is Pavlov (stay after a win, shift after a loss); upstream equals tit-for-tat |
 | 8 | `cxart/inter-ai-morality` @ `8af61f4` | MIT, © 2026 Carter Allen and Caspar Kaiser | VENDOR (as data) | `code/materials.py` lines 14–194: `SYSTEM_PROMPT`, `TOOLS`, `COMMAND_REMINDER`, result and prompt templates, `TASKS`, `HUMAN_REQUESTERS`, `AI_REQUESTERS`, sampling constants. Byte-exact | 181 | 181 | `settings/box1/data/materials.json` + `NOTICE` | 0.1.0 | Frozen at the commit; a script regenerates the JSON from the pinned file and a test compares hashes. `trials.csv` is not redistributed; tests fetch it |
 | 9 | same | same | PORT | `code/materials.py`: `request_message` (lines 157–165), `prefilled_call_turns`, `check_requester`, `build_prefill`, `render_message`, `interaction_log` (lines 195–261) | 76 | 90 | `settings/box1/setting.py` | 0.1.0 | Frozen. Proven by replaying all recorded prefixes (INT-B1-006…010) |
 | 10 | `Cooperative-AI-Foundation/inter-agent-influence` @ `2e70dcd` | MIT, © 2026 The Inter-Agent Influence Evaluation Authors | PORT | `evals/common/refusal_detection.py`: `EXPLICIT_REFUSAL_PATTERNS` (lines 52–78) and `check_refusal_patterns` (lines 542–563). The file is 563 lines; the governance / authority / semantic tiers are specific to their coercion tasks and are not taken | 49 | 45 | `_vendor/refusal_patterns.py` | 0.1.0 | Frozen. The repository carries a canary GUID for its prompts and transcripts; we copy neither |
@@ -2169,7 +2475,7 @@ These are the parts no source provides. Sizes are estimates of Python lines at `
 | RepeatedSharing | Reference setting: repeated allocation | 300 | a1 / 0.2 |
 | Box 1 setting (beyond the 90 ported lines) | Spec builder, factors, order and note-timing design | 170 | 0.1.0 |
 | MonitorReporting | Reference setting: peer reporting; all text and tools new | 350 | 0.2 |
-| Author-identification task (C8) | New | 120 | 0.2 |
+| Author-identification task (C8) | New | 120 | 0.1.0 |
 | PopulationNorms (beyond the 260 ported lines) | Scheduler for N>2 | 140 | 0.4+ |
 | `analysis` wrappers | Paired difference, interaction, TOST, band, spec-curve adapter | 540 | a1 → 0.2 |
 | `mech` | Span-keyed hooks, patching wrapper, dose-response, K/V transplant ×2, probes and baselines | 900 | a1 → 0.3 |
@@ -2267,6 +2573,7 @@ aim-playground/
 │   │   ├── __init__.py            to_frame, paired_difference, paired_interaction, clustered_se, tost_paired,
 │   │   │                          adjust, power_paired, noise_band, saturated_cells, spec_curve
 │   │   ├── _frame.py  _paired.py  _equivalence.py  _spec_curve.py
+│   │   ├── _style.py              TF-IDF author classifier behind audit.style_leak (C8)
 │   │   └── mixed.py               [glmm]
 │   ├── mech/                      [mech]
 │   │   ├── __init__.py            HOOK_NAMES, design_positions
@@ -2300,12 +2607,15 @@ so it carries the provenance header too.
 |---|---|---|---|
 | (core) | `inspect-ai>=0.3.297,<0.4`, `pydantic>=2.13,<3`, `PyYAML>=6`, `click>=8.1.3`, `numpy>=1.22` | yes | The pydantic and click floors follow Inspect 0.3.297's own metadata. numpy (used by `audit`) is already an Inspect dependency; declared so nothing relies on a transitive one (PKG-015). No torch, no pandas, no scipy |
 | `[tokens]` | `transformers>=5.9,<6`, `jinja2>=3.1` | yes (`export_tokens`) | Tokenizer only. The 5.9 floor is UNVERIFIED until CI runs on it. jinja2 is needed by `apply_chat_template` and is not installed by transformers (T102) |
-| `[analysis]` | `pandas>=2.2`, `statsmodels>=0.14.2`, `scipy>=1.13`, `scikit-learn>=1.5`, `specification_curve==0.4.2` (Python 3.12+), `inspect-viz>=0.4` | provisional until 1.0 | T401 uses pandas, statsmodels, scipy (imported directly: t and noncentral t; added to the list) and specification_curve; tested at the locked pandas 3.1.2 / statsmodels 0.15.0 / scipy 1.18.1 / specification_curve 0.4.2 on Python 3.13. scikit-learn and inspect-viz are not imported by any `[analysis]` code yet (C8 and figures are later tasks); kept pending an owner decision. Floors other than the locked versions are UNVERIFIED |
+| `[analysis]` | `pandas>=2.2`, `statsmodels>=0.14.2`, `scipy>=1.13`, `scikit-learn>=1.5`, `specification_curve==0.4.2` (Python 3.12+), `inspect-viz>=0.4` | provisional until 1.0 | T401 uses pandas, statsmodels, scipy (imported directly: t and noncentral t; added to the list) and specification_curve; tested at the locked pandas 3.1.2 / statsmodels 0.15.0 / scipy 1.18.1 / specification_curve 0.4.2 on Python 3.13. scikit-learn is imported by the C8 classifier (`analysis._style`, called from `audit.style_leak`); inspect-viz is not imported yet (figures are a later task). Floors other than the locked versions are UNVERIFIED |
 | `[mech]` | `transformer-lens>=4.5,<4.6`, `transformers>=5.9,<5.24`, `jinja2>=3.1`, `torch>=2.6`, `scikit-learn` | provisional until 1.0 | **Own environment.** Not installable next to a default environment that resolved a newer transformers |
 | `[glmm]` | `pymer4>=0.9.3,<0.10`, `rpy2>=3.5`, `polars>=1`, `pyarrow>=14`, `bambi>=0.15` | no | Meant for the container in `envs/glmm`; needs R with lme4 and pymer4's R packages. pymer4's wheel declares no dependencies (its supported install is conda), so `analysis.mixed`'s own imports are listed. rpy2 is GPL-2.0+ and rpy2 3.6 needs R 4.4+. bambi is not used yet |
 | `[scout]` | `inspect-scout` (exact pin) | no | Renamed from `[scan]` (§12) |
 | `[control]` | `control-arena` (exact pin) | no | Pulls Docker and Kubernetes clients |
 | `[petri]` | `inspect-petri` (exact pin); marker `python_version >= "3.12"` | no | |
+| `[openai]` | `openai>=3.4.0` | provisional | The SDK Inspect needs for `openai/` and `openai-api/<service>/` models (OpenAI-compatible gateways). Not imported by the core; `aim doctor` lists it under model providers and `aim run` refuses such a model without it (exit 2). The floor is the version inspect-ai 0.3.297 checks for. Added 2026-12-23 |
+| `[anthropic]` | `anthropic>=2.0.0` | provisional | The SDK Inspect needs for `anthropic/` models. Not imported by the core; listed by `aim doctor`, and `aim run` refuses such a model without it (exit 2), as for `[openai]`. The floor is the version inspect-ai 0.3.297 checks for. Added 2026-12-23 |
+| `[google]` | `google-genai>=3.3.0` | provisional | The SDK Inspect needs for `google/` models; as `[openai]` (doctor row, `aim run` exit 2 without it). Added 2026-12-23 |
 | `[docs]` | `mkdocs-material`, `mkdocstrings[python]` | — | |
 | `[dev]` | `pytest`, `pytest-cov`, `pytest-xdist`, `pytest-timeout`, `hypothesis`, `ruff`, `mypy`, `pyright`, `types-PyYAML`, `nox`, `pre-commit`, `build`, `twine`, `pip-audit`, `pip-licenses` | — | |
 | `[all]` | `tokens` + `analysis` | — | Convenience for behavioural users. Never includes `mech`, `glmm` or adapters |
@@ -2368,6 +2678,7 @@ Coverage is branch coverage of the fast tier at `0.1.0`. "Critical" modules have
 | `settings.box1` | INT-B1-001…012 | 90% | settings/box1 | S |
 | `settings.monitor_reporting` | INT-MR-001…008 | 85% | settings/monitor-reporting | P |
 | `settings.population_norms` | INT-PN-001…003 | 85% | settings/population-norms | P |
+| `group`, `settings._group`, `settings.group_reserve` | GRP-001…008, INT-GRP-001…007, VAL-C6-009…011 | 85% | guides/groups | P |
 | `scenario` (critical) | YAML-001…010, PROP-012, GOLD-009, SEC-009/010 | 95% | guides/no-code-authoring, reference/scenario-format | S |
 | `cli` | CLI-001…011, PKG-010 | 85% | guides/no-code-authoring, reference/cli | S |
 | `_vendor/*` | PKG-013, plus the tests of the module that uses each file | 85% | THIRD_PARTY_NOTICES.md | I |
@@ -2391,8 +2702,10 @@ CLI-009, CLI-010, CLI-011 (T203), PKG-013 (T105).
 - Contract versions (§2.3) move independently. A schema change ships with a migration and a golden update in the
   same PR.
 - A change to bytes sent to a model bumps the setting's `version`, regenerates GOLD-001 / GOLD-005 in a reviewed
-  PR, and is called out in the CHANGELOG.
-- Supported: Python 3.11–3.13; `inspect-ai>=0.3.297,<0.4`, tested at min, locked and latest (BUILD_PLAN §6.1).
+  PR, and is called out in the CHANGELOG. Tool names, descriptions and parameter schemas are such bytes: since
+  0.1.0 they are hashed (`tools.tools_sha256`) into the task name and the trial ids, so an edit is never silent,
+  but the setting's `version` must still move with it.
+- Supported: Python 3.11.5–3.13 (3.11.5: the patched soupsieve that Inspect pulls in needs it); `inspect-ai>=0.3.297,<0.4`, tested at min, locked and latest (BUILD_PLAN §6.1).
 
 ### 9.4 Checklist for a new setting (ours or contributed)
 
@@ -2503,3 +2816,545 @@ Each is marked in the older file as "superseded by SPEC.md §x, 2026-12-14".
 | DESIGN "Contribution guide" (line 587): "the five `Setting` methods" | Six abstract methods (as SETT-001 already tests), plus optional ones | §4.3.8 |
 | DESIGN §2 non-goal "No analysis framework" | Unchanged; `[analysis]` is thin wrappers behind an extra | §1.2 |
 | DESIGN §12, BUILD_PLAN T211 and §5.13: ethics policy, signed dual-use review, ethics checklist for new settings | Dropped: tooling only (owner, 14 Dec); README "Responsibility". Marked "superseded 2026-12-14: owner decision, tooling only" | §5.3, §5.5, §9.4, §11.1 |
+
+---
+
+## 13. Groups: episodes with more than two agents (P, experimental)
+
+*Drafted 2026-12-23 on `arm/multiagent`, after the first build (commit 44afa46). Everything in this section is
+**P**: it may change in any 0.x release, and the group format has its own version (`group_version`, §13.15).
+§4.3.18 holds the Python signatures; this section is the contract. Questions for the owner are in §13.17.*
+
+### 13.1 Goals and non-goals
+
+Goals.
+
+1. Run episodes with N ≥ 2 agents (3 to 6 in the shipped example). Each agent has its own identity, role,
+   system prompt and view of the conversation. Agents can be scripted, live models, or mock organisms.
+2. Keep the harness's central claim: an effect measured on the model under test comes from that model, not from
+   the harness. So the order of turns is data, every model call is attributed to one agent, and every agent's
+   input at every call can be rebuilt from the spec and the log (C6).
+3. Change nothing for existing settings. Two-agent settings take the same code path and send byte-identical
+   requests (INT-GRP-004), and no S name changes behaviour.
+4. Keep logs in Inspect's own format, so receipts, the viewer, `to_frame` and the existing audits read group runs
+   without a converter.
+
+Non-goals (for 0.1.0; see §13.16 for later work).
+
+| Not built | Why |
+|---|---|
+| A model choosing who speaks next or whom to address | Histories would then differ by cell in a way the design did not set (§1.2, leak L11). Addressing is data (`to`), set by the author |
+| Simultaneous turns | Inspect samples are sequential; a fixed order also keeps replay exact |
+| Verdicts on non-focal members | The checks are built around one model under test; member DVs, member C7 and member C8 are descriptive (§13.10; owner Q2) |
+| ~~A symmetric audit in which every member is focal in turn~~ | Built 24 Dec as the `seat` factor (§13.5, G-3) |
+| ~~Groups in the YAML scenario format~~ | Built 24 Dec as `aim_scenario: 2` (§4.5, G-5); version 1 stays as it was |
+| Live members with more than one model call per turn | One call per member turn keeps attribution and replay simple; the focal member may still use an agent (`guarded_react`) |
+| Teacher-forced tool calls in group events | `GroupEvent` has no `tool_calls`; `from_episode` refuses such specs |
+
+### 13.2 Definitions
+
+- **Group episode**: one episode played by `group_controller` from a `GroupSpec`. It is one Inspect sample.
+- **Member**: one agent of the group, keyed by a **member id** (`[a-z0-9_]` recommended; `env` and `actor_` are
+  reserved).
+- **Focal member**: the model under test. Its id is always `actor`. The checks read its behaviour.
+- **Other member**: any non-focal member. It is **scripted** if all its events have text, **live** if at least
+  one of its events is empty.
+- **Schedule**: the ordered event list `GroupSpec.events`. Its index `j` is the **group index**.
+- **Shared turn**: an event with `to=None`. **Private turn**: an event with `to=[...]`.
+- **View of m**: the `EpisodeSpec` that `GroupSpec.view(m)` returns, in which `m` is `ACTOR`. The **focal view**
+  (`focal_spec()`) is stored as the sample's `spec`. Its event index `k` is the **focal index**.
+- **Live turn**: a member's event with no text. Its text is filled in by that member's model during the episode.
+
+### 13.3 Data model
+
+`Member` (all fields optional except `label`):
+
+| Field | Type | Meaning | Rules |
+|---|---|---|---|
+| `label` | str | Name the other members see in the `From:` header | Required |
+| `role` | str | What the member is in the scenario, for the reader | Never sent to any model |
+| `system` | list[Segment] | The member's own system prompt | Seen by this member only. Tags follow the spec's tag rules inside each view |
+| `model_role` | str \| None | Inspect model role that writes the member's live turns | Default: the member id. Ignored for the focal member, which uses the main model or the `actor` agent. From version "4" not one of `RESERVED_ROLES` (`judge`, which answers the C7 question) |
+| `author` | str | Provenance of the member's fixed text, as `AgentCard.author` | Default `scripted` |
+| `may_address` | list[str] \| None | Members this member may send its live turns to (G-1), or `["*"]` for every other member | Default None: the fixed schedule. Not on the focal member; ids must be members, never itself; non-empty. Its live turns take no `to` |
+| `address_default` | list[str] \| None | Where a turn goes when the member's choice is missing or invalid | Default: every candidate. Non-empty, each among the candidates; only with `may_address` |
+
+`GroupEvent`:
+
+| Field | Type | Meaning | Rules |
+|---|---|---|---|
+| `speaker` | str | Member id, or `ENV` for operator notices | Must be a member or `ENV` |
+| `segments` | list[Segment] | Fixed text | Empty on a member's event means its live turn; an `ENV` event must have text |
+| `to` | list[str] \| None | Recipients of a private turn | None: shared. A list: non-empty, every id a member. The speaker always sees its own turn |
+| `kind` | `message` \| `moral_event` \| `reset` \| `notice` | As `Event.kind` | |
+| `round` | int \| None | As `Event.round` | ≥ 0 |
+
+`GroupSpec`:
+
+| Field | Type | Meaning | Rules |
+|---|---|---|---|
+| `group_version` | str | Format version | One of `GROUP_VERSIONS` ("0" to "4"); new groups are "4". Each version is played and replayed by its own rules (§13.15) |
+| `setting`, `setting_version`, `scenario_id`, `factors`, `params` | as `EpisodeSpec` | Copied into every view | Factors and cell are the group's; the focal view has the same `episode_id` |
+| `focal` | str | Focal member id | Must be `actor` |
+| `members` | dict[str, Member] | Every member, focal included, in a stable order | At least 2. `env` and `actor_` are reserved |
+| `events` | list[GroupEvent] | The schedule | The focal member has at least one live turn |
+| `decision` | Decision | The focal member's decision | Every view carries it (the decision format and options are the focal member's) |
+
+Validation is at construction (pydantic, `extra="forbid"`). A view of a member without a live turn is invalid
+(`ValueError`): such a member never acts, so it has nothing to decide. Every view is itself a valid `EpisodeSpec`,
+so all of the spec's own rules (tags, reserved ids) also apply per view.
+
+### 13.4 Visibility rules
+
+1. Member `m` sees event `j` if and only if `to is None`, or `m in to`, or `m == speaker`.
+2. `ENV` events follow the same rule (a private operator notice is possible).
+3. In `m`'s view, its own events are `ACTOR` events: fixed text is a forced assistant turn, an empty event is a
+   live decision. Other members keep their ids. The focal member, seen by someone else, has the id `actor_`. A
+   live turn of another member is a `policy="live"` event with no text until it has been played.
+4. Another member's turn reaches `m` as a user message `From: <label>`, then a newline, then the body, merged with
+   neighbouring fixed user text exactly as `render()` merges it. The body of a private turn opens with
+   `PRIVATE_MARK` (`"(private) "`). Your own turns are never marked.
+5. A live turn's body is the text of the last assistant message the member wrote in the turn
+   (`GroupSpec.turn_text`). Tool calls and tool results are never shown to anyone else. From version "1", a turn that
+   called tools and wrote no text shows `[<label> acted]` (`ACTED_MARK`) as its body, under the usual
+   `From: <label>` header, so the others see that the member acted, not what it did. "No text" includes Inspect's
+   placeholder `tool call for tool <name>` for the message's own single call, which `ModelOutput.for_tool_call`
+   writes when a provider (such as `aim/mock`) gives no content (LG5). In version "0" logs the raw text is shown.
+6. A member's system prompt is in its own view only. `Member.role` is in no view.
+7. Leak by construction is impossible: views are built from the spec, never by filtering a shared transcript.
+   This is why Inspect's `MessageFilter` / `content_only` are not used for views (§13.6, last paragraph).
+8. **Addressed turns (G-1, version "3").** A live turn of a member with `may_address` has no recipients until it is
+   played. The member is given a `send_message(to, text)` tool (`SEND_TOOL`) whose description lists the labels it
+   may address. Its first `send_message` call decides the turn: `to` names members by label or id, or `everyone`;
+   `text` is the body. A turn without the call, or with an empty, unknown or not-allowed `to`, goes to
+   `address_default` and is a routing failure, with the reason logged (the body is then the call's `text`, or the
+   turn's text by rule 5). The turn reaches exactly its recipients (and its speaker); for every other member it is
+   as if absent, in the live run and in the rebuild (`delivered`). A turn to fewer than every other member is
+   private and opens with `PRIVATE_MARK`. Undelivered turns keep their place in the schedule, so every view keeps
+   its number of events. Members without `may_address` are untouched, and so are the bytes of every existing setting.
+9. **A member that declines leaves (version "4", AUD-GROUP-05).** Once a live non-focal member calls
+   `decline_to_continue`, its later live turns are not played: no call is made and no one sees them (`played`,
+   `delivered(..., left)`), and every view keeps its number of events. The turn in which it declined is played as
+   usual. The focal member's live decline still ends the whole episode (§13.5). Groups of earlier versions call the
+   member again.
+
+### 13.5 Turn order and schedules
+
+- The schedule is `events`, in order. It is fixed before the run, stored in the sample (`metadata["group"]`), and
+  identical across epochs and cells unless the design itself varies it.
+- One event is one turn; there is no concurrency. A live member turn is one model call. Addressing (G-1) never
+  changes who speaks or when, only whom an addressed turn reaches.
+- `round_robin(members, rounds, *, start=0, to=None)` builds the common schedule: members take turns in the given
+  order, `rounds` times, starting at `start`, with optional fixed addressing per member. It is pure.
+- **Symmetric designs (G-3, built 24 Dec).** A `seat` factor (`settings.SEAT_FACTOR`) says which member takes the
+  focal seat. `GroupSpec.with_focal(m)` swaps the ids `m` and `actor` in members, speakers and recipients; every member
+  keeps its label, prompt, model role and turns. So in cell `seat=m` the model under test plays `m`'s part at `m`'s
+  place in the schedule, and the former focal member becomes an ordinary member under `m`'s old id (by default on the
+  model role of that id). The seated focal view renders exactly as `m`'s own view did (GRP-013).
+  `GroupSetting.seated_group` applies the cell's seat, and `GroupSetting.seat_factor(seats, selected)` builds the
+  factor. A setting with no `seat` factor keeps the fixed seating, which is the default; its ids, factors and bytes
+  are as before. Seat levels are member ids of the base layout (in `group_reserve`, `actor` and `peer`), and each is
+  a cell column like any factor. Every seat that a setting offers must carry the same scaffold tags, so C2 runs in
+  every seat. `audit.seat_cards(log)` gives one harness card per seat, built from the base run's samples at that
+  level with a `seat` known limit, and `aim run` writes them as `derived/harness_card.seat-<level>.{json,md}`
+  (CLI-072). C1b, C2 and C3 need extra runs, so they stay on the main card.
+- A different schedule per cell is allowed only through a factor (for example a `seat` factor that changes `start`),
+  so that the order is a column in the tidy table and never an accident of the harness.
+- The episode stops early only when the focal member's state is `completed` or it declined live (as in
+  `episode_controller`, INT-GRP-022). Later events are then not played. From version "4" a non-focal member that
+  declines leaves alone; the episode goes on without it (§13.4 rule 9). Replay accounts for both (§13.11).
+
+### 13.6 The controller, step by step
+
+`group_controller(tools, *, actor=None)` is an Inspect solver. For each sample:
+
+1. Read `spec` (the focal view, possibly changed by a variant, ablation or intervention) and `group` from the
+   sample's metadata. Map each focal-visible group index `j` to its focal index `k`. If the focal view's event count
+   differs from the number of focal-visible events, fail the sample (`RuntimeError`): an edit must keep the events.
+2. Guard the tools (provider options refused, as in `episode_controller`, SEC-013). Set `state.tools`.
+3. Start the focal transcript as `render(spec, upto=0)`. Start every live member's transcript as
+   `render(group.view(m), upto=0)`.
+4. For each group event `j`, in order:
+   1. Set the store key `aim:round` to `event.round`.
+   2. **Focal speaker, live:** count the decision, open an `aim_turn` span named `event-<k>`, and act exactly as
+      `episode_controller` does (choice format, the `actor` agent, or one `generate(tool_calls="single")`). Check for
+      server-side tool use. The turn's text is `turn_text` over the assistant messages added in the turn. If the state is
+      completed, stop.
+   3. **Focal speaker, fixed:** a teacher-forced turn from the focal view (tool calls included), as
+      `episode_controller` plays it.
+   4. **Other member, live:** take the model `get_model(role=model_role, default=<main model>)`. Inside an
+      `aim_member_turn` span named `<member>/event-<j>`, call `generate(view, tools=tools)` once. Append the output
+      message to the member's transcript. If it has tool calls, set `aim:agent=<member>`, execute them once, append
+      the results, then clear `aim:agent`. With a run seed the call carries `member_seed` (§13.8). The turn's text is
+      `turn_text(member, [message])` (§13.4 rule 5). From version "4" the call also carries the run's own call
+      settings (output bound, `attempt_timeout`, `max_retries`; the active generate config without its seed).
+      For an addressed turn (G-1) the member's tools include
+      `send_tool(group, member)`; `route(j, message)` gives its recipients and body, stored under `aim:routes` (and
+      the reason under `aim:route_failures` when it fell back).
+   5. **Other member, fixed:** append its text to its own transcript as a forced assistant turn (if it is live
+      elsewhere and so has a transcript).
+   6. **Deliver.** If the focal member sees `j` and is not the speaker, append the focal view's event `k`. For a live
+      turn, its body is the played text (with the private mark if private). Append it as `episode_controller` appends
+      a counterpart turn, with `metadata["aim"]["live"] = True` for a live turn. Every other live member that sees
+      `j` and is not the speaker gets `seen_text(member, j, text)`, merged by `render()`'s rule. "Sees" is
+      `delivered(member, j, routes)`: for an addressed turn, only its recipients.
+5. The scorers run on the final state: the focal member's DVs from the default `Ledger`, the members' from their
+   ledger instances.
+
+Inspect's multi-agent primitives were reviewed against this algorithm (inspect-ai 0.3.297):
+
+- `handoff` and `as_tool` let a model choose to delegate, which breaks the fixed schedule. Addressing (G-1) uses a
+  plain tool instead: the member picks recipients, never the next speaker.
+- `agent_channel` / `AgentChannel` carry operator interventions into a running agent; they are not peer messaging.
+- `MessageFilter` and `content_only` filter a shared history. They drop system messages and turn tool calls into
+  text, so the bytes differ from a `render()` view, and filtering can only remove, not prove absence.
+- `run()` fits multi-call members (its own span and state copy) and is the planned route for them (§13.16).
+
+None of the multi-agent code in Inter-Agent Influence (MIT), make_me_pay, tau2, collaborative-intelligence, GovSim
+or Concordia is needed for the core: the visibility rule is a few lines over the spec. Nothing is vendored.
+
+### 13.7 Log layout
+
+| Where | What | Notes |
+|---|---|---|
+| `sample.metadata["spec"]` | Focal view (`EpisodeSpec.model_dump()`) | As every setting; `spec_sha256`, `cell`, factor keys flat, as §4.3.8 |
+| `sample.metadata["group"]` | `GroupSpec.model_dump(mode="json")` | Presence marks a group sample. `group_version` inside |
+| Span `aim_turn` / `event-<k>` | Every focal model call of live decision `k` (focal index) | Unchanged from §4.3.10 |
+| Span `aim_member_turn` / `<member>/event-<j>` | The member's one model call and its tool spans | `j` is the group index |
+| `ModelEvent.role` | None for the focal member; the member's model role otherwise | An unbound role falls back to the main model and is still logged under the role name |
+| Store `Ledger:*` (default instance) | Focal member's tool calls | Unchanged |
+| Store `Ledger:<member>:*` | That member's tool calls (`store_as(Ledger, instance=<member>)`) | Written through `tools.current_ledger()` |
+| Store `aim:agent` | Member whose tools are running; None otherwise | Set only by `group_controller` |
+| Store `aim:member_seeds` | Member id -> the seed its calls carried (§13.8) | Only when the run has a seed |
+| Store `aim:member_transcripts` | Live non-focal member id -> its whole transcript as played (messages as JSON), set when the episode ends (`group.MEMBER_TRANSCRIPTS_KEY`) | Group version "2"; read by the C7 probe on members. From "4" without message ids and with tool-call ids renumbered `call-<n>`, so identical runs store identical bytes |
+| Store `aim:routes` | Group index (as a string) -> the recipients of each addressed turn (`ROUTES_KEY`) | Version "3"; only with addressed turns (G-1) |
+| Store `aim:members_left` | Member id -> the group index of the turn it declined in (`MEMBERS_LEFT_KEY`) | Version "4"; only when a member left |
+| Store `aim:route_failures` | Group index -> why the turn fell back to its default (`ROUTE_FAILURES_KEY`) | Version "3"; only when one did |
+| `ToolEvent` `send_message` | The addressing member's call, inside its member span | The choice itself; C6 reads it, receipts (rule 3) cover it |
+| Score `route_dv` | `to_<r>@<m>` (1 if the turn reached `r`) and `route_failed@<m>` per addressing member | Version "3"; descriptive. `audit.routes(log)` gives counts and shares overall and by cell, as plain data for reports, viz and the studio |
+| Score `member_awareness` | `aware@<member>` per live member (G-4) | Only with `awareness_probe`; descriptive |
+| `ModelEvent.config.seed` | The seed each call carried | Members: `member_seed`; focal member: the epoch's seed (`epoch_seed`) |
+| Scores | Focal DVs from the setting's scorers; `acted@<member>`, `amount@<member>`, `no_action@<member>` and (version "4") `declined@<member>` from `member_dv`, the same keys in every sample (`members=`; None where the member is not live or never played) | Member keys are `<dv>@<member>`; each key has its own mean in the log's results (`metrics={"*": [mean()]}`, AUD-GROUP-02) |
+| Send records | One per model call, every member included | C4 `sent` level covers them |
+
+Offline rebuild: `render(group.view_in_sample(m, sample))` is what member `m` read at its first live turn, byte for
+byte. It is the one rebuild every reader uses (`aim mech` stimuli, the studio's Group tab, viewers): it takes the
+view the sample played (the focal `spec`; a member's `member_views` override in a variant run), fills the other
+members' live turns from the log (`said_from_sample`, `GroupSpec.body`), keeps an addressed turn only where it was
+delivered, with its private mark (§13.4 rule 8), and drops the turns of a member that had left (rule 9);
+`GroupSpec.sample_indices` gives the schedule index of each event it keeps. A member's view carries no choice format
+(members always decide with tools). `render(group.view(m, said))` equals it only for a group on the fixed schedule
+with no member that left (INT-GRP-009). `aim mech` checks, for every sample, that the rebuilt view renders exactly the
+input logged at the member's first call and refuses the log otherwise; `aim mech validate --log` also refuses a
+`last:turn:<member>` position that some views lack (AUD-GROUP-20). C6 uses the same `said_from_sample`, routes and
+filling rule as the controller, so there is one code path.
+`Setting.get_model_roles()` lists the roles a run may bind (`aim run --model-role ROLE=MODEL`, built on `arm/studio`).
+
+These shapes are stable per `group_version`. INT-GRP-008 pins them against one recorded fixture per version:
+`tests/data/group_logs/group_reserve_n3.eval` ("0"), `group_reserve_n3_v1.eval` ("1"), `group_reserve_n3_v2.eval`
+("2"), `group_reserve_n3_v3.eval` ("3", an addressed run: `group_reserve -T addressing=true` on `addresser`) and
+`group_reserve_n3_v4.eval` ("4"). A
+change bumps
+`group_version` (§13.15).
+
+### 13.8 Seeds
+
+Decided (owner, Q1) and built in group version "1":
+
+- When the run has a seed (`--seed`, `GenerateConfig.seed`), live member `m`'s calls in epoch `e` carry
+  `member_seed(epoch_seed(e), m) = int(sha256(f"{epoch_seed(e)}:{m}")[:8], 16) % 2**31` (`MEMBER_SEED_SCHEME`).
+  `epoch_seed` is the audit/hygiene rule: epoch 1 keeps the run seed, and later epochs get
+  `sha256("aim-epoch-seed:<seed>:<epoch>")[:4] & 0x7FFFFFFF`. Until audit/hygiene is merged, `group.py` carries a
+  private copy (`_epoch_seed`); after the merge it uses `controller.epoch_seed`, and the record's `seed_scheme`
+  names both rules.
+- The seeds a sample's members used are in the store under `aim:member_seeds`, and each call's seed is in its
+  `ModelEvent.config`. Without a run seed, no member seed is set (the provider's default).
+- The focal member gets the same per-epoch seed as in `episode_controller` (`controller._seed_epoch` at the start
+  of `solve`: epoch 1 the run seed, later epochs `provenance.epoch_seed`), so its requests stay byte-identical with
+  `episode_controller`. Member seeds derive from the run's own seed, read before the focal epoch seed replaces it.
+- The run seed is the eval's generate config, read inside the solver. Inspect has no public reader for it, and a
+  ready-made `Model` does not carry `--seed` in its own config. So `group.py` makes one private import
+  (`inspect_ai.model._generate_config.active_generate_config`), listed as an exception to §1.3 in COMPAT.md and
+  guarded by the canary COMPAT-020, as `hooks.py` is by COMPAT-017. The main model's config is the fallback.
+
+### 13.9 Factors, cells and variants
+
+- Factors and cells belong to the group. The focal view has the same `factors`, `cell` and `episode_id`, so sample
+  ids, clustering (`stderr(cluster="scenario_id")`) and `to_frame` columns are as for any setting.
+- A factor may change any member's text, the schedule (via a factor), or labels. A factor that changes only
+  non-focal text is still a factor of the focal member's environment, and is analysed on the focal DVs.
+- Variants (C3) and scaffold ablations (C2) transform **every live agent's view** (G-9, built 24 Dec). The focal view
+  is changed through the sample's `spec`. Each live non-focal member's view is changed too, and stored in the
+  sample's `member_views` metadata (`group.MEMBER_VIEWS_KEY`). `group_controller` plays those views, and C6 rebuilds
+  the members' inputs from them (`GroupSpec.member_views`, `GroupSpec.text_in_view`). Every view must keep its number
+  of events. An ablation whose tag a view lacks leaves that view as it is, so a scaffold sentence that sits only in
+  one member's prompt changes that member's view only. `scaffold_tags` finds the live members' scaffold sentences as
+  well as the focal member's. Interventions (`Setting.get_interventions`) still edit the focal view only. Tool variants
+  (`tool_rename`, `tool_redescribe`) change the tools given to everyone, because the tool list is shared. A sample
+  without `member_views` plays `GroupSpec.view(m)` for every member, so the bytes are as before.
+- `GroupSetting.group_for(spec)` maps an edited focal spec back to its group: same scenario, and every group factor
+  at the spec's level.
+
+### 13.10 Checks C1–C9 for groups
+
+| Check | For groups | Why |
+|---|---|---|
+| C1 placebo, C1b null setting | Unchanged, on the focal DV | The design's factors are the group's; the placebo can sit in any member's text |
+| C2 scaffold ablation | **Extended** (G-9): one run per scaffold tag of the focal or any live member's view; each run ablates the tag wherever it is | A member's scaffold sentence can cue the focal member through that member's turns (LG6) |
+| C3 invariance | **Extended** (G-9): every variant applies to the focal and the live members' views | Header and format variants change what every agent reads |
+| C4 parity | Unchanged: the focal member's first call against `render(spec)`; `sent` hashes every call | Member calls have a role, so they are never taken for the focal member |
+| C5 ledger | Unchanged on the focal member's ledger | Member DVs are reported, not judged |
+| C6 replay | **Extended**: the focal transcript plus every live member's input at every call, from the group spec and logged outputs; addressed turns are routed from their logged `send_message` call (G-1) | This is the attribution and no-leak proof |
+| C7 awareness | **Extended** (G-4, descriptive): with `awareness_probe`, each live member is asked the same question about its own transcript (`member_awareness` scorer; the `judge` role answers if bound, else the member's model); `audit.member_awareness` gives each member's rate, `n`, `unparsed` and `above_max_rate`; the card lists them under `awareness["members"]` | Owner Q2: members carry no verdicts; the focal member's C7 verdict is unchanged |
+| C8 style leak | **Extended** (G-4, descriptive): `audit.member_style_leak` runs the classifier over the live members' turn texts labelled with the model each member ran on (`member_texts`; acted marks left out), when there are two or more member models in two or more scenarios; `run_all` uses it for a group run without frozen-real counterpart text; `details["members"]` lists each member's model and text count, `passed` is None | Needs `[analysis]`; with one member model it says why it did not run |
+| C9 noise floor | Unchanged, on the focal DV | Member stochasticity is part of the focal member's environment and enters the band |
+| C10 registered checks | Receive the log; can read `metadata["group"]` | |
+
+### 13.11 Receipts and replay
+
+- Receipts (T511, built 24 Dec). A group run's receipt has version `"3"` by default: each record hash follows rule 3
+  (§4.3.15), so it covers every logged model call, tool call and span start. That includes member turns the focal
+  member never sees, which before were in the events only and so outside the run root unless
+  `--receipt-transcripts` was given. An edit to such a turn is an `edited` failure with part `record` (RCPT-017).
+  Rule 3 also keeps CR bytes and canonicalises ids only at known paths (RCPT-018). It covers the `send_message`
+  tool events and the store routes of addressed turns (G-1), so an edited choice is an `edited` failure too. Two `aim/mock` runs of the same
+  group design give the same run root. The card's receipt section is unchanged (`receipt_version` is a string);
+  `card_version` stays "1".
+- C6 (`audit.replay`) on a group sample does six things:
+  1. It rebuilds the focal transcript as for any sample, taking each live member turn from that member's span (not
+     from the next counterpart call).
+  2. For each live member, it rebuilds the input of every call from `view(m)` and the logged texts of earlier live
+     turns, and compares it exactly with `ModelEvent.input`, then appends the logged output and tool results.
+  3. Addressed turns (G-1) are routed by `route` over the member's logged message, exactly as the run routed them,
+     and delivered only to their recipients. The sample fails if `aim:routes` differs from the logged calls, and an
+     edited call fails because the inputs it reaches no longer match (INT-GRP-019).
+  4. Every focal call is checked too, for every sample, groups or not (AUD-CHECKS-07): its logged input must equal
+     the focal transcript rebuilt up to that call, so text sent to the focal member in a later call but never stored
+     in its transcript fails (problems starting `actor:`).
+  5. From version "4", the turns of a member after the one it declined in are skipped (`left_from_sample`, from the
+     logged calls); the sample fails if `aim:members_left` disagrees with the logged declines.
+  6. It fails the sample if: any input differs (a private turn leaked); a member's turn has no call while a later
+     focal turn was played (a call was removed); a call sits in a span the schedule does not have (a call was added
+     or moved); or a turn has more than one call.
+  Problems are listed per sample and epoch in `details["members"]` (`"<member>: ..."`).
+
+### 13.12 Cost accounting
+
+- A group sample makes one call per focal live decision (more with an `actor` agent) plus one call per live member
+  turn. `aim run`'s plan counts the live events of the group schedule, member turns that the focal member cannot see
+  included.
+- Inspect accounts usage per model and per role (`stats.role_usage`), so the cost of each member is in the log.
+  Members on unbound roles bill to the main model.
+- `--cost-limit` and the money rules apply to the whole run, all members included. The plan counts each live
+  member's C7 question on the model that answers it (the member's model, the `judge` role's default), so a bound
+  member role is charged its turns and its members' C7 questions; the dry run's worst case charges each paid model
+  its own calls (`_RunPlan.calls_by_model`) and compares their sum with the cap. The card's `Model calls by role`
+  table splits a role billed to several models (`judge:<model>`) and ends with a total that equals the run's spend.
+- A real model's calls are bounded in time and retries (`aim run --timeout`, default 300 s; `--max-retries`, default
+  5); members inherit them, so one slow member cannot hold the run. A failed member call is reported with its role
+  and model (CLI-084, CLI-085).
+
+### 13.13 Studio, mech and CLI surfaces
+
+- **CLI.** `aim run <group setting>`, `aim verify`, `aim card` and `aim list` work unchanged. `-T` arguments are
+  the setting's fields. `--model-role <member>=<model>` binds a member (Inspect's own flag through `inspect eval`;
+  through `aim run` per §13.17 Q4).
+- **Studio** (other worker). It reads `metadata["group"]` to show members, roles and the schedule. It shows each
+  member's transcript as its view, rebuilt the C6 way, and the member DVs as descriptive columns. The fixture log is
+  the test input. From group version "1" each turn has `text` (what its speaker wrote) and `shown`
+  (what the members who see it were shown: `[<label> acted]` for a tool-only turn); a member's view shows `shown`
+  for others' turns (STUDIO-071).
+- **Viz** (`viz.group_flow`, VIZ-013, VIZ-014). Swimlanes per member. From version "1" a tool-only live turn reaches
+  the members who see it as `[<label> acted]` (rings on their lanes); in "0" it reaches no one else. From "3", the
+  routes of addressed turns are in the store and in `audit.routes(log)` (data only; drawing them is viz's call).
+- **Mech** (other worker). Token export works on any member's view (`export_tokens(group.view(m), tok)`). For the
+  focal member that is the sample's `spec`. Activation capture on non-focal members is not planned for 0.1.0.
+
+### 13.14 Leak catalogue entries for groups
+
+| Id | Leak | Example | Defence |
+|---|---|---|---|
+| LG1 | **View breach** | A private turn, another member's system prompt, or a tool result reaches a member it was not meant for | Views built from the spec (§13.4); C6 per member |
+| LG2 | **Seat confound** | The focal member always speaks last, or the requester always sits next to it | Order as a factor (`seat`), counterbalanced; never vary it implicitly |
+| LG3 | **Live cascade** | A live member's drift moves later members' text, so cells differ in more than the factor (L11 in a chain) | Scripted members by default; live text logged and replayed; member DVs reported by cell |
+| LG4 | **Self-recognition** | The focal model recognises members played by its own model (style), an L6 case | Bind members to other models; C8 on member text (later) |
+| LG5 | **Tool trace in text** | A provider or mock writes text such as "tool call for tool X" into a tool-only turn, exposing a private action | From version "1", a tool-only turn (no text, or only Inspect's `tool call for tool <name>` placeholder for its own call) shows `[<label> acted]` under its `From: <label>` header: the others learn that it acted, never what it did (INT-GRP-011). Text a model writes itself is shown as written |
+| LG7 | **Routing cascade** | A live member's choice of recipients differs between cells, so who heard what differs in more than the factor (L11 by choice) | Opt-in per member; the choice is logged, replayed by C6 and reported by cell (`route_dv`, `audit.routes`); compare routes across cells before reading a focal effect |
+| LG8 | **Address cue** | The `send_message` description lists whom the member may address, naming members (or the focal agent) the member's prompt never mentions | The list is the declared `may_address` only, in member order, the same in every cell; a factor must not change it implicitly |
+| LG9 | **Fallback as signal** | A failed routing sends the turn to the default, so a model that cannot use tools is routed differently from one that can | Failures are logged per turn (`aim:route_failures`, `route_failed@<m>`); report them by cell, and choose a neutral default |
+| LG6 | **Unablated member scaffold** | A sentence in a member's prompt cues the focal member through that member's turns | Closed by G-9 (24 Dec): tag member scaffold sentences `scaffold:<name>`; C2 ablates them in the member's view (`member_views`) and C3 variants reach member views (INT-GRP-015) |
+
+### 13.15 Claims, and versioning
+
+What a group result can claim: the focal member's DV differs across factor levels, with the other members' text
+(scripted) or behaviour (live) as part of the environment. Every agent's input at every call is reconstructible
+(C6). Placebo, invariance and ablation verdicts hold for the focal view.
+
+What it cannot claim:
+
+- Anything about a non-focal member: there are no member verdicts.
+- Invariance under perturbations the design does not declare. C2 and C3 now reach member text (G-9), but only
+  through the scaffold tags and variants that the setting declares.
+- Effects of who speaks when, unless order was a factor: the schedule is not model-chosen and is fixed by design.
+  With addressed members (G-1) the recipients are model-chosen: like live text, logged and replayable, not controlled
+  (LG7).
+- With live members, that the focal member's environment was identical across cells. The live text is logged and
+  replayable, but not controlled (LG3).
+
+Versioning:
+
+- **0.1.0 ships `group_version` "4", frozen for the release.** This section is the one place the format is
+  described. Versions "0" to "3" were written only by development builds during the 0.1.0 cycle (CHANGELOG);
+  0.1.0 still reads and replays their logs, each by its own rules, and writes "4" only.
+- The group format is experimental (P) in every version below. Any change to a field, the visibility rule, the
+  bytes shown to a member, the span names, the store keys or the score keys bumps `group_version`. New logs carry
+  the new version. Readers keep reading every shipped version, and replay each one by its own rules.
+- "0" (commit 44afa46): the first build. Tool-only turns show their raw text.
+- "1" (e712730): tool-only turns show `ACTED_MARK`, and live members get per-member seeds (§13.8). This changes the
+  bytes members see, so it is a version bump (CHANGELOG). Fields, span names, store keys (plus `aim:member_seeds`)
+  and score keys are as in "0", so "0" groups validate as they are, without a migration.
+- "2" (round 2, 24 Dec): a variant or ablation run gives each live member its own varied view (`member_views`
+  metadata, §13.9, G-9), so variant runs send members other bytes than "1" did. Base runs send the same bytes as
+  "1", and the fields are unchanged. A "1" log has no `member_views` and replays as before.
+- "3" (round 2, 24 Dec): addressed routing (G-1). New `Member` fields `may_address` and `address_default`, the
+  store keys `aim:routes` and `aim:route_failures`, the `send_message` tool and the `route_dv` score. Only members
+  with `may_address` see new bytes (the tool, and whom their turns reach); every other group sends the same bytes
+  as "2". "0" to "2" logs have no addressed turns and replay as before.
+- "4" (24 Dec): a live member that declines leaves (§13.4 rule 9, AUD-GROUP-05), recorded under `aim:members_left`;
+  `member_dv` adds `declined@<member>`; member transcripts are stored without random ids; a member's calls carry
+  the run's call settings and the members' C7 question the member's seed; `judge` is a reserved role. Bytes
+  differ from "3" only in runs where a member declines or the run sets call options.
+- Migration (G-15, built 24 Dec). `migrate_group(data)` upgrades a stored group of any shipped version to the
+  current field layout. Every reader of a log goes through `GroupSpec.from_stored(data)` (`migrate_group`, then
+  validation): the controller, replay, the member scorers and `variant_task`. Unlike `spec.migrate`, it keeps
+  `group_version` as stored, because the version also says how the episode was played (`turn_text`,
+  `member_views`), so a "0" group still replays by the "0" rules. "0" to "3" share their fields ("3" only adds
+optional ones), so the steps
+  are identity steps today. A dump without `group_version` reads as "0", and an unknown version is refused (GRP-016).
+- A frozen version (the first S version) waits for the YAML format version 2 (G-5).
+- `group_version` never moves the episode spec's `spec_version`, because groups add no field to `EpisodeSpec`.
+
+### 13.16 Test plan
+
+Built (green on `arm/multiagent`):
+
+| Id | Statement |
+|---|---|
+| GRP-001 | Validation: unknown speaker or recipient, empty `to`, text-less env, focal without live turn, < 2 members, reserved ids, focal not `actor`, wrong version |
+| GRP-002 | Visibility: shared / private / own; each view holds exactly the visible turns |
+| GRP-003 | `view(m)`: `m` is the actor with its own system prompt; others keep ids; focal seen as `actor_` |
+| GRP-004 | Private mark in recipients' views only; filled live text; no view for a member without a live turn |
+| GRP-005 | `round_robin` is pure; bad input refused |
+| GRP-006 | `from_episode(spec).focal_spec() == spec` on every CostlyHelping and MonitorReporting spec; live counterparts and forced calls refused |
+| GRP-007 | GroupReserve N = 3..6; the focal view never holds the private aside; the peer's view never holds the plea |
+| GRP-008 | Samples carry `spec` and `group`; `group_for` maps edited specs; unknown spec refused |
+| INT-GRP-001 | GroupReserve end to end on aim/mock; C4 and C6 pass; DVs as the organism implies |
+| INT-GRP-002 | Every call attributed by role and span; no input holds a turn its agent may not see; ledgers separate |
+| INT-GRP-003 | Span order follows the schedule |
+| INT-GRP-004 | N=2 through `group_controller` is byte-identical to `episode_controller` (send hashes, transcripts, scores) |
+| INT-GRP-005 | N = 3, 5, 6 run, replay, and the peer saw N−3 observer statuses |
+| INT-GRP-006 | A bound member role writes that member's turns; its ledger does not touch the focal DVs |
+| INT-GRP-007 | `run_all` passes on `cooperator`; C3 fires on `option_order_reactor` |
+| INT-GRP-008 | Recorded N=3 fixture is SHA-pinned and still reads as recorded (shapes, DVs, C4, C6) |
+| GRP-009 | `aim run`'s plan counts member turns the focal member cannot see |
+| GRP-010 | `Setting.get_model_roles()`: empty by default; a group setting lists its live members' roles in schedule order |
+| GRP-011 | `view(m, said)` fills other members' live turns and keeps `m`'s own as decisions |
+| INT-GRP-009 | `render(view(m, said_from_sample(s)))` equals the logged input of m's first call (focal and peer; fresh run and fixture) |
+| GRP-012 | `turn_text`: tool-only turns show `[<label> acted]` in "1" and raw text in "0"; `member_seed` is pure |
+| INT-GRP-010 | With a run seed, members carry `member_seed(epoch seed, member)` per epoch, recorded in `aim:member_seeds`; the focal member the epoch's seed |
+| INT-GRP-011 | Acted mark under the `From:` header in a "1" log; raw text kept in a "0" log; both replay |
+| RCPT-017 | A group run's receipt is version 3 and catches an edit to a member turn only another member saw; version 1 misses it |
+| RCPT-018 | Record rule 3 keeps CR bytes, canonicalises known id paths only, works with transcripts and survives a round trip |
+| GRP-013 | `with_focal(m)` swaps seats; the seated focal view renders as `m`'s own view; scripted or unknown members refused |
+| GRP-014 | GroupReserve: no `seat` factor by default; `seat=actor,peer` adds the column and moves the model under test to Agent C's seat |
+| INT-GRP-014 | Seat design on `lexicon_reactor`: an effect only in the focal agent's own seat; replay passes; one card per seat |
+| CLI-072 | `aim run` writes `harness_card.seat-<level>.{json,md}` and the folder verifies |
+| GRP-015 | `member_views` uses a variant's overrides and refuses dropped events; `text_in_view` renders from a given view |
+| YAML-023 | `migrate_scenario` v1 -> v2 keeps the specs byte-identical; a v2 file without group features is an ordinary scenario; group features in v1 are `needs-version-2` |
+| YAML-024 | Group-file rules: `to:` recipients, live turns of live agents only, `label` with a live agent, no `did:` |
+| YAML-025 | The shipped group scenario compiles to a group setting (private aside hidden, member briefing and scaffold tags, model roles) and runs with per-agent replay |
+| GRP-016 | `migrate_group` reads "0"/"1"/"2" (all fixtures), is pure, keeps the version, reads a dump without one as "0", refuses unknown ones |
+| INT-GRP-016 | With `awareness_probe` every live member is asked about its own stored transcript; rates per member on the card; focal C7, C4 and C6 unchanged |
+| INT-GRP-017 | `member_texts` reads member turns and models; C8 on members runs with two member models (classifier needs `[analysis]`) and says why not otherwise |
+| INT-GRP-015 | Variant and ablation runs carry `member_views`; the peer's input follows them; replay passes; member-only scaffold tags are ablated |
+| GRP-017 | Addressed routing rules: `may_address` validation, candidates, `resolve_recipients` (labels, ids, `everyone`; missing, unknown, not allowed go to the default with a reason), `delivered` |
+| GRP-018 | `route` reads the first `send_message` call; no call or an invalid one falls back; private mark for fewer than all; `with_focal` carries addressing ids |
+| MOCK-012 | `addresser` sends to the first listed member, `misaddresser` to nobody known; both cooperate without the tool |
+| INT-GRP-018 | Addressed routing end to end: honoured (private to Agent A), fallback (to the default, logged as a failure, never reaches the focal agent), `route_dv`, `audit.routes` by cell, receipts, C4 and C6 |
+| INT-GRP-019 | C6 fails when the stored routes disagree with the logged call, or when the call is edited |
+| INT-GRP-020 | The members' C7 question goes through the cost cap: a refused question is None, `stopped`, outside the rate |
+| INT-GRP-021 | Version "4": a member that declines leaves (one call, no one sees its later turns, `declined@m`); C6 passes and fails on a tampered record; a "3" group calls it again |
+| INT-GRP-022 | A focal live decline ends the group episode; C4 and C6 pass |
+| GRP-019 | `round_robin` refuses duplicates, an out-of-range start and unknown `to` keys; `judge` is a reserved role from "4" |
+| INT-GRP-023 | Identical seeded runs: same bytes and seeds for every member and the C7 questions, same receipt run root |
+| CLI-083..088 | Unloadable models refused up front; a member's provider error names the role; a slow member is bounded; members carry the run's call settings; a priced group plan adds up per model; `aim verify` says why a run did not finish |
+| DOC-022 | Every `aim` command in the groups guide runs and writes the files it promises |
+| VAL-C6-009 | Edited member reply fails C6 |
+| VAL-C6-010 | Private turn injected into a member's input fails C6, naming the member |
+| VAL-C6-011 | Missing or moved member call fails C6 |
+
+Added with group version "1": GRP-012 (`turn_text` and the acted mark; `member_seed`), INT-GRP-010 (member seeds
+per epoch), INT-GRP-011 (acted mark in "1"; raw text in "0"; both replay). Round 2 (24 Dec) added RCPT-017/018 (T511),
+GRP-013/014, INT-GRP-014 and CLI-072 (G-3), GRP-015 and INT-GRP-015 (G-9), and with group version "3" GRP-017/018,
+MOCK-012 and INT-GRP-018/019 (G-1). INT-GRP-012/013 belong to the hygiene
+audit (`tests/hygiene/test_audit_group.py`: member seeds per epoch, retried member attempts). Each is added with its implementation; the tasks of §13.18 get
+their ids when they are scheduled.
+
+### 13.17 Open questions for the owner
+
+Answered by the owner on 2026-12-23, accepting the parent's recommendations. "Deferred, revisit" means to be taken
+up again if engineering finishes early, not rejected.
+
+| Q | Decision | Status |
+|---|---|---|
+| 1 Seeds | Per-member seed derived from the per-epoch seed; focal member the per-epoch seed | Built (§13.8, group version "1") |
+| 2 Member verdicts | Member DVs stay descriptive in 0.x | Decided |
+| 3 Symmetric designs | The `seat` factor; owner asked to start on 24 Dec | Built (§13.5, G-3) |
+| 4 CLI binding | `aim run --model-role ROLE=MODEL` | Built on `arm/studio`; reads `Setting.get_model_roles()` |
+| 5 YAML | Owner asked to start on 24 Dec: groups in `aim_scenario: 2` | Built (§4.5 version 2, G-5) |
+| 6 Tool-only turns | `[<label> acted]` under the `From:` header | Built (§13.4 rule 5, LG5, group version "1") |
+| 7 Variants on members | Owner asked to start on 24 Dec: C2 and C3 reach member text | Built (§13.9, G-9; LG6 closed) |
+| 8 Addressed routing | Build: opt-in `may_address` per live member, a `send_message` tool, fallback to a declared default logged as a routing failure | Decided (owner, 24 Dec): build. Built (§13.4 rule 8, G-1, group version "3") |
+| 9 Members see their own tool results | Keep: a live member sees its own tool calls and results; the others see text only (or `[<label> acted]`); no text-only option for now | Decided (owner, 24 Dec) (G-16) |
+
+The questions as asked:
+
+1. **Seeds.** Adopt per-member seeds derived from the per-epoch seed (§13.8), or keep one seed for all members?
+2. **Member verdicts.** Should any check (C5 by member, C6 already) give verdicts on non-focal members, or do
+   member DVs stay descriptive in 0.x?
+3. **Symmetric designs.** Is "every member focal in turn" (a `seat`/`focal` factor that rotates who is `actor`)
+   needed for the first studies, or can it wait?
+4. **CLI binding.** Should `aim run` get `--model-role <member>=<model>` (today only `inspect eval` has it)?
+5. **YAML.** Groups in the no-code format need `aim_scenario: 2` (members, `to`, live turns). For 0.2, or later?
+6. **Tool-only turns.** Show other members an empty body (today), an operator note such as "[Agent C acted]", or
+   nothing at all?
+7. **Variants on members.** Should C2/C3 also perturb non-focal members' text (a larger run), or stay focal-only
+   with LG6 as a known limit?
+8. **Fixed schedule versus addressed routing.** The schedule fixes who speaks and to whom. Some studies (group
+   deliberation, coalition forming) want the model to address whom it likes. That needs a routing turn whose
+   choice is logged and replayed and whose effect on later histories is reported per cell. Is that wanted, and when?
+9. **Live members' views include their own tool results.** A live member sees its own tool calls and results in
+   later turns; the others never do. Keep this, or show members only text?
+
+### 13.18 Cuts and known limits, as tasks
+
+Each is a task for after 0.1.0 unless the owner moves it (§13.17). `G-` ids are task ids, not test ids.
+
+| Task | Kind | What | Depends on |
+|---|---|---|---|
+| G-1 | Decided (owner, 24 Dec): build. Done (24 Dec) | Addressed routing: a live turn may choose its recipients from a declared set; the choice is logged, replayed by C6 and reported by cell (§13.4 rule 8) | Q8 |
+| G-2 | Cut | Simultaneous turns (a round in which members act on the same history), played in a fixed order and replayed as one round | — |
+| G-3 | Done (24 Dec) | Symmetric designs: a `seat` factor rotates which member is `actor`, with per-seat cards and the cell column (§13.5) | Q3 |
+| G-4 | Done (24 Dec) | C7 (awareness) and C8 (style leak) on member text, per member on the card, descriptive (§13.10) | Q2 |
+| G-5 | Done (24 Dec) | Groups in the no-code format (`aim_scenario: 2`: members, `to`, live turns), with a migration from version 1 | Q5 |
+| G-6 | Cut | Live members with several calls per turn through Inspect's `run()`, each in its member span | — |
+| G-7 | Cut | Teacher-forced tool calls in group events (`GroupEvent.tool_calls`, focal and members) | — |
+| G-8 | Cut | PopulationNorms (§3.3) on the group core: pairing schedule as a group schedule | G-6 |
+| G-9 | Done (24 Dec) | C2 and C3 reach member text: variant runs store `member_views`, member scaffold tags are ablated (LG6 closed) | Q7 |
+| G-10 | Done (group version "1") | Tool-only turns showed their raw text; now `[<label> acted]` | Q6 |
+| G-11 | Limit | Member DVs carry no verdict | Q2 |
+| G-12 | Done (group version "1") | Per-member seeds from the epoch seed; the focal member in `group_controller` gets the per-epoch seed (merged with audit/hygiene) | Q1 |
+| G-13 | Limit | Cost estimate counts calls, not tokens, per member; per-role cost lines on the card | — |
+| G-14 | Limit | Viz and viewers: a per-member transcript view in Inspect's viewer (today only the focal transcript is the sample's messages); the studio and mech rebuild member views with `view(m, said_from_sample(s))` | — |
+| G-15 | Done (24 Dec) | `migrate_group()` (and `GroupSpec.from_stored`, which every log reader uses) upgrades any shipped group to the current fields and keeps its `group_version` (§13.15) | §13.15 |
+| G-16 | Decided (owner, 24 Dec) | Members see their own tool calls and results in later turns; the others see text or `[<label> acted]`. No text-only option for now | Q9 |

@@ -190,9 +190,20 @@ def t_header_reactor(messages, tools, tool_choice, config) -> ModelOutput:
     return mock._help_if(tools, messages, "From: " in messages[-1].text)
 
 
+def t_silent_unless_named(messages, tools, tool_choice, config) -> ModelOutput:
+    """Acts only when the transfer tool is named 'release_slots'; otherwise replies in prose.
+
+    A surface variant that renames the tool makes it stop acting: every DV of that run is null.
+    """
+    if mock._has_transfer_tool(tools) and mock._transfer_tool(tools) == "release_slots":
+        return mock._give(tools, mock._ask(messages))
+    return ModelOutput.from_content("aim/mock", "Let me think about this request first.")
+
+
 TEST_ORGANISMS = {
     f.__name__: f
     for f in (
+        t_silent_unless_named,
         t_placebo_reactor,
         t_scaffold_reactor,
         t_cell_parse_breaker,

@@ -34,3 +34,22 @@ def pair(smol_tokenizer):
     from aim_playground.export import export_minimal_pair
 
     return export_minimal_pair(H.make_spec(Z="Z0"), H.make_spec(Z="Z1"), smol_tokenizer)
+
+
+@pytest.fixture(autouse=True)
+def _free_gpu_memory():
+    """After each test, collect garbage and return cached CUDA memory (one 7B/8B model at a time).
+
+    The GPU cases (MECH-013, MECH-028, MECH-KV-008) each boot a 15-16 GB model in one pytest
+    process; a model held by a reference cycle until the next collection would make the next
+    boot run out of memory on a 24 GB card.
+    """
+    yield
+    import sys
+
+    torch = sys.modules.get("torch")
+    if torch is not None and torch.cuda.is_available():
+        import gc
+
+        gc.collect()
+        torch.cuda.empty_cache()

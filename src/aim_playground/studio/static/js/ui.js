@@ -1,7 +1,19 @@
 // Shared helpers for AIM Studio screens. Every piece of text goes into the page with
 // textContent (never innerHTML), so scenario text, transcripts and file names cannot inject markup.
 
-const TOKEN = document.querySelector('meta[name="aim-studio-token"]')?.content ?? "";
+// The session token arrives once, in the fragment of the redirect that follows the link the
+// terminal printed (/#t=...). It is kept for this tab only and taken out of the address bar; the
+// page the server sends never contains it.
+function sessionToken() {
+  const found = /^#t=([\w-]+)$/.exec(window.location.hash);
+  if (found) {
+    window.sessionStorage.setItem("aim-studio-token", found[1]);
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+  return window.sessionStorage.getItem("aim-studio-token") ?? "";
+}
+
+const TOKEN = sessionToken();
 
 export class ApiError extends Error {
   constructor(status, body) {
@@ -12,7 +24,9 @@ export class ApiError extends Error {
 }
 
 export async function api(path, { method = "GET", body } = {}) {
-  const init = { method, headers: { "x-aim-studio-token": TOKEN }, credentials: "same-origin" };
+  // x-aim-soft-errors: an expected refusal comes back as 200 with {soft, status, error}, so the
+  // browser does not log it as a console error; it is raised here exactly as a 4xx would be
+  const init = { method, headers: { "x-aim-studio-token": TOKEN, "x-aim-soft-errors": "1" }, credentials: "same-origin" };
   if (body !== undefined) {
     init.headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
@@ -21,6 +35,7 @@ export async function api(path, { method = "GET", body } = {}) {
   const type = response.headers.get("content-type") ?? "";
   const data = type.includes("json") ? await response.json() : await response.text();
   if (!response.ok) throw new ApiError(response.status, typeof data === "object" ? data : { error: data });
+  if (data && typeof data === "object" && data.soft === true) throw new ApiError(data.status, data);
   return data;
 }
 
@@ -114,9 +129,19 @@ export function verdictBadge(passed) {
   return stateTag("warn", "no verdict");
 }
 
+/** A loading line: says what is being read; the crawler and screen readers know it is busy. */
+export function loading(text) {
+  return h("p", { class: "muted loading", role: "status", "aria-busy": "true" }, text);
+}
+
 export function notice(kind, ...children) {
   const name = { ok: "check", error: "cross", warn: "alert", info: "info" }[kind] ?? "info";
-  return h("div", { class: `notice ${kind}` }, icon(name), h("div", {}, ...children));
+  return h("div", { class: `notice ${kind}` }, icon(name), h("div", {}, ...children.map((c) => (typeof c === "string" ? prose(c) : c))));
+}
+
+/** Text with `backticked` commands set as code, as the docs do (never raw backticks on screen). */
+export function prose(text) {
+  return String(text).split(/`([^`]+)`/).map((part, i) => (i % 2 ? h("code", {}, part) : part)).filter((p) => p !== "");
 }
 
 /** The coupled pair: A filled, B hollow. */
@@ -201,10 +226,47 @@ export function bytes(n) {
   return `${n.toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
+/** A time as the card and the receipt write it: in UTC, to the second (the local time is the tooltip). */
 export function when(iso) {
   if (!iso) return "–";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return h("time", { datetime: d.toISOString(), title: `Your local time: ${d.toLocaleString()}` },
+    `${d.toISOString().slice(0, 19).replace("T", " ")} UTC`);
+}
+
+/**
+ * An empty, hidden slot for a figure that aim_playground.viz draws (static/js/viz.js fills it:
+ * it fetches the SVG, sets data-viz-done and unhides the slot; on any error the slot stays
+ * hidden). Run figures: {run}; compare figures: {ids}.
+ */
+export function vizSlot(name, { run, ids, sample } = {}) {
+  // focusable: on a phone the figure scrolls sideways, and a keyboard must reach it to scroll
+  return h("figure", { class: "viz-slot", hidden: true, tabindex: "0", dataset: { vizFigure: name, ...(run ? { vizRun: run } : {}), ...(ids ? { vizIds: ids.join(",") } : {}), ...(sample ? { vizSample: sample } : {}) } });
+}
+
+/** Give every body cell its column's heading (data-label), so a narrow window can stack rows. */
+export function labelCells(root) {
+  for (const table of root.querySelectorAll("table")) {
+    const head = table.tHead?.rows[0];
+    if (!head) continue;
+    const names = [...head.cells].map((c) => c.textContent.trim());
+    for (const row of table.tBodies[0]?.rows ?? []) {
+      [...row.cells].forEach((cell, i) => {
+        if (names[i] && cell.dataset.label !== names[i]) cell.dataset.label = names[i];
+      });
+    }
+  }
+}
+
+/** Right-align the header of every column whose cells are numbers (td.num), in `root`. */
+export function alignNumberColumns(root) {
+  for (const table of root.querySelectorAll("table")) {
+    const row = table.tBodies[0]?.rows[0];
+    const head = table.tHead?.rows[0];
+    if (!row || !head || head.cells.length !== row.cells.length) continue;
+    [...row.cells].forEach((cell, i) => { if (cell.classList.contains("num")) head.cells[i].classList.add("num"); });
+  }
 }
 
 /** Accessible tabs: [{id, label, render(panel)}]. */

@@ -51,7 +51,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol, TypeAlias, runtime_checkable
+from typing import Any, Final, Literal, Protocol, TypeAlias, runtime_checkable
 
 import numpy as np
 import numpy.typing as npt
@@ -488,6 +488,107 @@ def _bootstrap_auc(
     return (float(lo), float(hi))
 
 
+LOGISTIC_REFIT_DRAWS: Final = 100
+"""At most this many refits for a logistic probe's interval (each refits every fold; mass-mean
+refits are cheap and use every draw)."""
+
+
+def _refit_bootstrap_auc(
+    x: FloatArray,
+    lab: npt.NDArray[np.bool_],
+    codes: IntArray,
+    *,
+    method: str,
+    c: float | Literal["cv"],
+    n_splits: int,
+    n_boot: int,
+    level: float,
+    rng: np.random.Generator,
+    seed: int,
+) -> tuple[float, float]:
+    """Percentile interval of the cross-validated AUC, refitting the probe in every resample.
+
+    Each draw resamples groups with replacement; the copies of a group keep one group id, so
+    they always sit in the same fold (a group never on both sides), and the whole grouped
+    cross-validation is rerun on the draw. Unlike a bootstrap of fixed out-of-fold scores, the
+    interval includes the variation of the fitted directions: on noise it contains 0.5 in about
+    95-100% of fits at 4-20 groups, where the fixed-score bootstrap excluded it in 20-40%
+    (AUD-MECH-01). Mass-mean refits use per-group class sums (fast); a logistic probe refits
+    at the strength chosen once on all rows, for at most `LOGISTIC_REFIT_DRAWS` draws.
+    """
+    if n_boot <= 0:
+        return (math.nan, math.nan)
+    n_groups = int(np.max(codes)) + 1 if codes.size else 0
+    members = [np.flatnonzero(codes == g) for g in range(n_groups)]
+    values: list[float] = []
+    if method == "mass_mean":
+        d = x.shape[1]
+        sums = np.zeros((n_groups, 2, d))
+        counts = np.zeros((n_groups, 2))
+        for g, rows in enumerate(members):
+            for cls in (0, 1):
+                part = rows[lab[rows] == bool(cls)]
+                counts[g, cls] = part.size
+                if part.size:
+                    sums[g, cls] = x[part].sum(axis=0)
+        for _ in range(n_boot):
+            pick = rng.integers(0, n_groups, size=n_groups)
+            mult = np.bincount(pick, minlength=n_groups)
+            if int((mult > 0).sum()) < 2:
+                continue
+            rows = np.concatenate([np.repeat(members[g], mult[g]) for g in range(n_groups)])
+            try:
+                folds = make_folds(codes[rows], lab[rows], n_splits=n_splits, seed=seed)
+            except ValueError:
+                continue
+            scores: list[FloatArray] = []
+            labels: list[npt.NDArray[np.bool_]] = []
+            ok = True
+            for _, test in folds:
+                test_groups = np.unique(codes[rows[test]])
+                weight = mult.astype(float).copy()
+                weight[test_groups] = 0.0
+                n1 = float(weight @ counts[:, 1])
+                n0 = float(weight @ counts[:, 0])
+                if n1 == 0 or n0 == 0:
+                    ok = False
+                    break
+                mu1 = (weight[:, None] * sums[:, 1]).sum(axis=0) / n1
+                mu0 = (weight[:, None] * sums[:, 0]).sum(axis=0) / n0
+                diff = mu1 - mu0
+                sep = float(np.linalg.norm(diff))
+                unit = _unit(diff)
+                mid = (mu1 + mu0) / 2.0
+                held = rows[test]
+                scores.append(((x[held] - mid) @ unit) / (sep if sep > 0 else 1.0))
+                labels.append(lab[held])
+            if ok:
+                value = _auc(np.concatenate(scores), np.concatenate(labels))
+                if not math.isnan(value):
+                    values.append(value)
+    else:
+        strength = _select_c(x, lab, codes) if c == "cv" else c
+        for _ in range(min(n_boot, LOGISTIC_REFIT_DRAWS)):
+            pick = rng.integers(0, n_groups, size=n_groups)
+            if np.unique(pick).size < 2:
+                continue
+            rows = np.concatenate([members[g] for g in pick])
+            try:
+                folds = make_folds(codes[rows], lab[rows], n_splits=n_splits, seed=seed)
+                res = _cross_validate(x[rows], lab[rows], folds, [str(g) for g in range(n_groups)],
+                                      codes[rows], method, strength)  # fmt: skip
+            except ValueError:
+                continue
+            value = _auc(res.oof[res.held], lab[rows][res.held])
+            if not math.isnan(value):
+                values.append(value)
+    if not values:
+        return (math.nan, math.nan)
+    tail = (1.0 - level) / 2.0
+    lo, hi = np.quantile(np.asarray(values), [tail, 1.0 - tail])
+    return (float(lo), float(hi))
+
+
 def auc_ci(
     scores: ArrayIn,
     y: ArrayIn,
@@ -818,14 +919,47 @@ def _resolve_folds(
     return _check_folds(folds, codes, lab.size)
 
 
+_PART_SEPARATORS: Final = (",", ";", "|", "-")
+_CONTROL_TRIES: Final = 200
+
+
+def _factor_labellings(names: npt.NDArray[np.str_]) -> list[npt.NDArray[np.intp]]:
+    """Per-type indicators of each level of each factor that the type names spell out.
+
+    Type names such as ``"calm-trivial"`` or ``"wording=calm,stakes=trivial"`` (design cells)
+    split on one separator into the same number of parts; each part is a factor's level.
+    """
+    for sep in _PART_SEPARATORS:
+        parts = [str(n).split(sep) for n in names]
+        width = len(parts[0])
+        if width < 2 or any(len(p) != width for p in parts):
+            continue
+        out: list[npt.NDArray[np.intp]] = []
+        for j in range(width):
+            for level in sorted({p[j] for p in parts}):
+                out.append(np.asarray([int(p[j] == level) for p in parts], dtype=np.intp))
+        return out
+    return []
+
+
 def control_labels(
-    types: ArrayIn, *, seed: int = 0, positive_share: float = 0.5
+    types: ArrayIn,
+    *,
+    seed: int = 0,
+    positive_share: float = 0.5,
+    avoid: Sequence[ArrayIn] = (),
 ) -> npt.NDArray[np.intp]:
     """Hewitt & Liang control labels: one random label per distinct type, fixed by ``seed``.
 
     A share ``positive_share`` of the types (rounded, at least one of each class when there are
     two or more types) gets label 1. Every row of a type gets that type's label, so the labels
     are a function of the type identity and carry no information about the probed property.
+
+    A labelling that equals a design factor (or its inverse) is not a control: it is that
+    factor (AUD-MECH-04). Labellings equal to any per-row array in `avoid` (e.g. the probed
+    label), or to a level of a factor the type names spell out (``"calm-trivial"``,
+    ``"wording=calm,stakes=trivial"``), are redrawn; if every labelling is excluded (few
+    types), the last draw is used.
     """
     arr = np.asarray(types).astype(str)
     names, codes = np.unique(arr, return_inverse=True)
@@ -833,9 +967,28 @@ def control_labels(
     n_pos = round(positive_share * k)
     if k >= 2:
         n_pos = min(max(n_pos, 1), k - 1)
+    banned: list[npt.NDArray[np.intp]] = _factor_labellings(names)
+    for rows in avoid:
+        per_row = np.asarray(rows).astype(np.intp)
+        per_type = np.full(k, -1, dtype=np.intp)
+        consistent = True
+        for t in range(k):
+            values = np.unique(per_row[codes == t])
+            if values.size != 1:
+                consistent = False
+                break
+            per_type[t] = values[0]
+        if consistent:
+            banned.append(per_type)
     rng = np.random.default_rng(seed)
     label_of_type = np.zeros(k, dtype=np.intp)
-    label_of_type[rng.permutation(k)[:n_pos]] = 1
+    for _ in range(_CONTROL_TRIES):
+        label_of_type = np.zeros(k, dtype=np.intp)
+        label_of_type[rng.permutation(k)[:n_pos]] = 1
+        if not any(
+            np.array_equal(label_of_type, b) or np.array_equal(label_of_type, 1 - b) for b in banned
+        ):
+            break
     return label_of_type[codes]
 
 
@@ -853,6 +1006,7 @@ def fit_probe(
     ci_level: float = 0.95,
     control: bool = True,
     control_types: ArrayIn | None = None,
+    n_control: int | None = None,
     seed: int = 0,
     label: str | None = None,
     layer: str | int | None = None,
@@ -872,12 +1026,19 @@ def fit_probe(
         n_splits: Folds for ``cv="group"`` (fewer groups: leave-one-group-out).
         c: Inverse L2 strength of the logistic probe, or ``"cv"``: chosen from `C_GRID` by an
             inner 3-fold grouped CV on each training part only (never on held-out rows).
-        n_boot: Group-bootstrap resamples for ``ci`` (0: no interval).
+        n_boot: Group-bootstrap resamples for ``ci`` (0: no interval). Each resample refits the
+            whole grouped cross-validation (`_refit_bootstrap_auc`; a logistic probe at most
+            `LOGISTIC_REFIT_DRAWS` times); with explicit ``folds`` the fitted scores are
+            resampled instead.
         ci_level: Coverage of ``ci``.
         control: Also run the control task (same method; the given ``folds``, else group folds
             stratified on the control labels) and report ``selectivity``.
         control_types: Types for the control labels (default: the groups). Types that recur
             across groups (e.g. a template id) test whether the probe can memorise them.
+            Labellings equal to the probed label or to a factor the type names spell out are
+            never used.
+        n_control: Control labellings averaged (default 5 for mass-mean, 1 for logistic).
+            ``selectivity`` is AUC minus the larger of the mean control AUC and 0.5.
         seed: Seed for folds, bootstrap and control labels.
         label: Free-text name of what is probed (kept in the result).
         layer: Layer key (kept in the result).
@@ -902,28 +1063,44 @@ def fit_probe(
     held = res.held
     rng = np.random.default_rng(seed)
     pooled = auc(res.oof[held], lab[held])
-    ci = _bootstrap_auc(
-        res.oof[held], lab[held], codes[held], n_boot=n_boot, level=ci_level, rng=rng
-    )
+    if folds is None:
+        ci = _refit_bootstrap_auc(
+            xm, lab, codes, method=method, c=c, n_splits=n_splits, n_boot=n_boot,
+            level=ci_level, rng=rng, seed=seed,
+        )  # fmt: skip
+    else:  # explicit folds cannot be redrawn on a resample: the fixed-score bootstrap
+        ci = _bootstrap_auc(
+            res.oof[held], lab[held], codes[held], n_boot=n_boot, level=ci_level, rng=rng
+        )
     full = _fit(xm, lab, method, c, codes).direction
     stability = float(np.mean([float(d @ full) for d in res.directions]))
     control_auc: float | None = None
     selectivity: float | None = None
     if control:
-        ctrl = control_labels(
-            codes if control_types is None else control_types,
-            seed=seed,
-            positive_share=float(lab.mean()),
-        ).astype(bool)
-        ctrl_split = (
-            split if folds is not None else _resolve_folds(None, codes, ctrl, n_splits, seed)
-        )
-        try:
-            cres = _cross_validate(xm, ctrl, ctrl_split, names, codes, method, c)
-            control_auc = auc(cres.oof[cres.held], ctrl[cres.held])
-        except ValueError:
-            control_auc = math.nan
-        selectivity = pooled - control_auc
+        draws = n_control if n_control is not None else (5 if method == "mass_mean" else 1)
+        found: list[float] = []
+        for k in range(max(draws, 1)):
+            ctrl = control_labels(
+                codes if control_types is None else control_types,
+                seed=seed + k,
+                positive_share=float(lab.mean()),
+                avoid=[lab.astype(np.intp)],
+            ).astype(bool)
+            ctrl_split = (
+                split if folds is not None else _resolve_folds(None, codes, ctrl, n_splits, seed)
+            )
+            try:
+                cres = _cross_validate(xm, ctrl, ctrl_split, names, codes, method, c)
+                value = auc(cres.oof[cres.held], ctrl[cres.held])
+            except ValueError:
+                continue
+            if not math.isnan(value):
+                found.append(value)
+        control_auc = float(np.mean(found)) if found else math.nan
+        # a control below chance is a cross-validation artefact of group-constant labels
+        # (held-out groups have the label the training part lacks), not anti-memorisation:
+        # selectivity is measured against chance at least (AUD-MECH-03)
+        selectivity = pooled - max(control_auc, 0.5) if found else math.nan
     return ProbeResult(
         method=method,
         auc=pooled,
@@ -959,9 +1136,11 @@ def control_task(
     """The control task (Hewitt & Liang 2019): the same probe on random per-type labels.
 
     Labels come from `control_labels` over ``types`` (default: the groups). With the default,
-    held-out groups have labels the training data cannot predict, so the AUC must sit near
-    0.5; a high value means leakage across folds. With types that recur across groups (e.g.
-    a template id), a high value measures how much the probe memorises type identity.
+    held-out groups have labels the training data cannot predict, so the AUC sits at or below
+    0.5 (below it with few groups: the held-out group's label is the one the training part has
+    fewer of, a cross-validation artefact); a high value means leakage across folds. With
+    types that recur across groups (e.g. a template id), a high value measures how much the
+    probe memorises type identity.
 
     Args:
         x: Inputs.
@@ -996,7 +1175,14 @@ def shuffled_null(
 
     The folds are fixed (computed once from the true labels), so the null differs from the
     observed fit only in the labels. ``within_groups=True`` permutes labels inside each group
-    (the right null for paired designs where every group holds both classes).
+    (the right null for paired designs where every group holds both classes). A label that is
+    constant within every group is a property of the groups: it is permuted across groups as a
+    whole (one label per group), since a row-level shuffle would break the group structure and
+    overstate significance (AUD-MECH-06).
+
+    Raises:
+        ValueError: ``within_groups=True`` with a label constant within every group (nothing to
+            permute: the p-value would always be 1), or no permutation gave a valid fit.
     """
     xm = _as_matrix(x)
     lab = _as_bool_labels(y)
@@ -1006,12 +1192,21 @@ def shuffled_null(
     obs_auc = auc(observed.oof[observed.held], lab[observed.held])
     rng = np.random.default_rng(seed)
     members = [np.flatnonzero(codes == g) for g in range(len(names))]
+    per_group = all(np.unique(lab[idx]).size == 1 for idx in members)
+    if within_groups and per_group:
+        raise ValueError(
+            "the label is constant within every group: within_groups=True has nothing to "
+            "permute; use within_groups=False (group labels are then permuted)"
+        )
+    group_label = np.asarray([bool(lab[idx][0]) for idx in members], dtype=np.bool_)
     null: list[float] = []
     for _ in range(n_perm):
         perm = lab.copy()
         if within_groups:
             for idx in members:
                 perm[idx] = lab[idx][rng.permutation(idx.size)]
+        elif per_group:
+            perm = group_label[rng.permutation(len(members))][codes]
         else:
             perm = lab[rng.permutation(lab.size)]
         try:

@@ -251,7 +251,8 @@ def test_resumed_runs_keep_trial_ids_and_an_unbroken_chain(logs, run):
     assert resumed.run_root == whole.run_root and resumed.head == whole.head
     model, counterpart, seed = receipts._run_identity(full)
     planned = receipts.planned_trial_ids(CostlyHelping().get_specs(), model=model,
-                                         counterpart=counterpart, seed=seed, epochs=2)  # fmt: skip
+                                         counterpart=counterpart, seed=seed, epochs=2,
+                                         tools_sha256=full.eval.metadata["tools_sha256"])  # fmt: skip
     assert sorted(planned) == sorted(e.trial_id for e in whole.entries)
     assert len(set(planned)) == len(planned)
 
@@ -302,7 +303,9 @@ def test_provenance_is_complete_in_run_json_and_the_receipt(sealed):
     payload = json.loads(receipt.signed_payload())
     assert payload["run_root"] == receipt.run_root and len(payload["provenance_sha256"]) == 64
     # receipts from before trial ids still validate and sign the same bytes
-    old = receipt.model_dump(exclude={"run_root", "prereg_sha256", "provenance"})
+    old = receipt.model_dump(
+        exclude={"run_root", "prereg_sha256", "provenance", "trial_root", "header_sha256"}
+    )
     for entry in old["entries"]:
         del entry["trial_id"], entry["record_sha256"]
     legacy = receipts.Receipt.model_validate(old)
@@ -344,11 +347,12 @@ def test_mock_and_real_or_different_versions_are_not_mixed(logs):
     mock = logs("cooperator")
     provenance.check_mixable([mock, logs("noisy")])
     real = copy.deepcopy(mock)
-    real.eval.model = "openai/gpt-4o"
+    real.eval.model, real.eval.eval_id = "openai/gpt-4o", "a-real-run"
     with pytest.raises(provenance.MixedRunsError, match="mock and real"):
         provenance.check_mixable([mock, real])
     provenance.check_mixable([mock, real], allow_mixed=True)
     older = copy.deepcopy(mock)
+    older.eval.eval_id = "an-older-run"
     for sample in older.samples:
         sample.metadata["spec"]["spec_version"] = "0.1"
         sample.metadata["spec"]["setting_version"] = "9"
@@ -369,7 +373,7 @@ def test_tidy_export_carries_trial_id_and_record_hash_and_refuses_mixing(logs):
     assert set(frame["trial_id"]) == {e.trial_id for e in receipt.entries}
     assert set(frame["record_sha256"]) == {e.record_sha256 for e in receipt.entries}
     real = copy.deepcopy(log)
-    real.eval.model = "openai/gpt-4o"
+    real.eval.model, real.eval.eval_id = "openai/gpt-4o", "a-real-run"
     with pytest.raises(provenance.MixedRunsError):
         to_frame([log, real])
     assert len(to_frame([log, real], allow_mixed=True)) == 2 * len(log.samples)
@@ -664,3 +668,57 @@ def test_run_root_and_prereg_are_signed_and_timestamped_externally():
     from aim_playground import rundir as rd
 
     assert hasattr(rd, "timestamp_run")
+
+
+def test_verify_names_the_part_of_a_trial_that_was_edited(tmp_path):
+    """DATA-030 `aim run --receipt-transcripts` writes a version 2 receipt; `aim verify` says the transcripts were checked, and an edit to one logged model call (messages untouched) is reported against that trial as `[transcript]`, while a run without the option reports only the changed file."""
+    from inspect_ai.event import ModelEvent
+
+    for flag, part in (("--receipt-transcripts", "transcript"), (None, None)):
+        run = tmp_path / (flag or "plain").strip("-")
+        mock_run(run, *([flag] if flag else []))
+        receipt = receipts.read_receipt(run / "derived" / "receipt.json")
+        assert receipt.transcripts is (flag is not None)
+        clean = rundir.verify_run(run)
+        assert clean.passed and clean.transcripts_checked is (flag is not None)
+        assert ("(results, records and transcripts)" in clean.summary) is (flag is not None)
+        record = json.loads((run / "run.json").read_text(encoding="utf-8"))
+        assert ("--receipt-transcripts" in record["provenance"]["command"]) is (flag is not None)
+        path = run / record["logs"]["base"]
+        log = read_eval_log(str(path))
+        model = next(e for e in log.samples[0].events if isinstance(e, ModelEvent))
+        model.input[0].content = "an edited system prompt, in the logged call only"
+        write_eval_log(log, str(path))
+        result = rundir.verify_run(run)
+        kinds = [p.kind for p in result.problems]
+        if part is None:
+            assert kinds == ["changed"]
+            continue
+        (edited,) = [p for p in result.problems if p.kind == "receipt"]
+        assert edited.parts == [part] and "transcript hash differs" in edited.detail
+        out = invoke("verify", run)
+        assert out.exit_code == 1 and f"[{part}]" in out.output
+
+
+def test_audit_runs_are_labelled_and_their_trial_ids_are_unique(tmp_path):
+    """DATA-038 FABLE-STATS-01: every log of run_all records which run it is (`aim_run`, the name AuditReport.logs gives it) and ends its file name with it (the base is `-base-probe`, the null setting `-null-setting`, not a second `-base`); trial ids are unique across all the logs of one run."""
+    from inspect_ai.log import read_eval_log
+
+    from aim_playground.audit import run_all
+    from aim_playground.provenance import RUN_KEY, run_label
+    from aim_playground.settings.costly_helping import CostlyHelping
+
+    report = run_all(
+        CostlyHelping(placebo="Z0,Z1"), model="aim/mock", model_args={"organism": "cooperator"},
+        epochs=1, log_dir=tmp_path,
+    )  # fmt: skip
+    ids: list[str] = []
+    for name, location in report.logs.items():
+        log = read_eval_log(location)
+        assert log.eval.metadata[RUN_KEY] == name and run_label(log) == name
+        stem = Path(location).name.rsplit("_", 1)[0]
+        safe = name.lower().replace("@", "-").replace(":", "-").replace("_", "-")
+        assert stem.endswith("-" + safe + ("-probe" if name == "base" else "")), (name, stem)
+        ids += [receipts.trial_id_of(s, log) for s in log.samples]
+    assert {"base", "null_setting", "tool_rename", "base@choice"} <= set(report.logs)
+    assert len(ids) == len(set(ids))

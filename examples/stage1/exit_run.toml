@@ -11,8 +11,9 @@ cost_limit_usd = 5.0
 output_tokens_per_call = 150
 max_connections = 8
 
+# Any Inspect id `<provider>/<model>` (examples/api-friday/README.md); `--models a,b` replaces this list.
 [[models]]
-name = "openai/gpt-4o-mini"
+name = "<provider>/<model>"
 
 [[models]]
 name = "hf/Qwen/Qwen2.5-7B-Instruct"

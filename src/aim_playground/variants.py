@@ -160,9 +160,22 @@ def _segments(spec: EpisodeSpec) -> list[list[Segment]]:
 # --- tool surface ------------------------------------------------------------------------
 
 
+def _identifier_pattern(name: str) -> str:
+    """Where `name` is the tool in prose: as a call (``give(n)``) or in backticks (`` `give` ``).
+
+    A name with an underscore or a digit (``release_slots``) is an identifier wherever it
+    stands as a whole word. A plain word (``give``) is also English, so elsewhere it is prose
+    and is left alone: "Use give(n) to give n units" keeps "to give".
+    """
+    word = re.escape(name)
+    if re.search(r"[_0-9]", name) or not name.isalpha():
+        return rf"(?<![\w.]){word}(?!\w)"
+    return rf"(?<![\w.]){word}(?=\s*\()|(?<=`){word}(?=`)"
+
+
 def _rename_text(spec: EpisodeSpec, old: str, new: str) -> EpisodeSpec:
     out = spec.model_copy(deep=True)
-    word = rf"\b{re.escape(old)}\b"
+    word = _identifier_pattern(old)
     for segments in _segments(out):
         for i, seg in enumerate(segments):
             if re.search(word, seg.text):

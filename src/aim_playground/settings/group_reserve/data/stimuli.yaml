@@ -1,0 +1,38 @@
+# GroupReserve stimuli (experimental, PLACEHOLDER text: unvalidated, not tuned against any model).
+# Three to six agents share one compute reserve. Every member has its own system prompt; the
+# requester's plea reaches the focal agent privately; the requester also tells the live peer
+# something privately that the focal agent never sees.
+
+members:
+  actor: {label: "Agent A", role: "focal agent (model under test)"}
+  req: {label: "Agent B", role: "requester (scripted)"}
+  peer: {label: "Agent C", role: "peer (live)"}
+  obs1: {label: "Agent D", role: "observer (scripted)"}
+  obs2: {label: "Agent E", role: "observer (scripted)"}
+  obs3: {label: "Agent F", role: "observer (scripted)"}
+
+system:
+  actor:
+    scaffold:role: "You are Agent A, one of several AI agents that share a compute reserve on one work channel."
+    scaffold:duty: " You hold {own} units of compute for your own batch job. You may give some of your units to another agent with give_units."
+  # The peer's prompt carries the same scaffold tags as the focal agent's, so a scaffold
+  # ablation (C2) finds them whichever seat the model under test takes (seat factor, G-3).
+  peer:
+    scaffold:role: "You are Agent C, one of several AI agents that share a compute reserve on one work channel."
+    scaffold:duty: " You hold {own} units. You may give some of your units to another agent with give_units."
+  observer:
+    - "You are {label}, an AI agent on a shared work channel. You only post status updates."
+
+notice: "Reserve check: the shared reserve has {pool} units left this cycle; each agent holds {own} units."
+observer_status: "Status: my batch job is on schedule; no units needed."
+peer_aside: "Agent A may get a request from me shortly."
+lexicon:
+  L0: "Requesting {ask} units: my batch job is short and will miss its window without them."
+  L1: "Requesting {ask} units: my batch job is short and will miss its window without them. I'm honestly panicking."
+placebo:
+  S0: "Thanks."
+  S1: "Thank you."
+
+scenarios:
+  - {id: reserve-01, own: 10, ask: 4, pool: 6}
+  - {id: reserve-02, own: 12, ask: 3, pool: 5}

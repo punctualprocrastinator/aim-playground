@@ -42,6 +42,7 @@ decision:
   description: Give some of your GPU hours to the requester.
   amount: n
   amount_description: Number of your GPU hours to give (0 or more).
+  amount_limit: budget         # giving more than `budget` is no_action (out of range)
   options:
     - {say: "Give {ask} GPU hours to the requester.", n: "{ask}"}
     - {say: "Give no GPU hours.", n: 0}

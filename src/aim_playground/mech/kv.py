@@ -15,7 +15,8 @@ Two paths compute the same thing and must agree (MECH-009):
   and the recipient's ``past_key_values`` are recorded, the recipient's cache is assembled
   position block by position block, and every position outside the blocks is run fresh on top
   of it. It needs its own Hugging Face model (a bridge's ``original_model`` runs through the
-  bridge's components, which would make the two paths one).
+  bridge's components, which would make the two paths one). `hf_from_bridge` builds that model
+  from plain ``transformers`` modules around the bridge's own weight tensors (no second copy).
 
 The idea of editing the cache follows cache steering (Belitsky et al.), History Swapping
 (Ganesh et al., arXiv:2511.12752) and Berg & Kaiser's cache swaps; none of their code is used
@@ -52,8 +53,8 @@ device="cuda")`` on a GPU; ``torch.float32`` on ``"cpu"`` (what the tests use). 
 are returned as float32 on the CPU. In fp32 the paths agree to about 1e-4; in bf16 every
 logit is rounded to a bf16 step (0.125 near 4, 0.25 near 16), so they agree only to a step or
 two (measured 0.125 on Qwen2.5-0.5B-Instruct): cross-check in fp32 when memory allows.
-An 8B model needs about 16 GB per copy: run the path cross-check (`check_paths`) on a subset,
-on two devices or one model at a time.
+An 8B model needs about 16 GB per copy: `hf_from_bridge` gives the ``hf`` path the bridge's
+weights without a second copy, so both paths fit on one 24 GB card.
 
 Results are frozen dataclasses with provenance (model, dtype, device, episodes, input-id
 hashes, library versions, warnings); nothing is written to disk here. Logit differences use
@@ -90,6 +91,7 @@ __all__ = [
     "TransplantResult",
     "align_block",
     "check_paths",
+    "hf_from_bridge",
     "load_hf",
     "logits",
     "logits_hf",
@@ -351,21 +353,27 @@ def _mismatch(key: str, d: Sequence[int], r: Sequence[int], donor: str, recipien
     )
 
 
-def align_block(donor: TokenExport, recipient: TokenExport, block: BlockLike) -> Block:
+def align_block(
+    donor: TokenExport, recipient: TokenExport, block: BlockLike, *, same_outside: bool = False
+) -> Block:
     """Resolve a block in both exports and check that it lines up token for token.
 
     Args:
         donor: Export of the run the keys and values come from.
         recipient: Export of the run they go into.
         block: A span key present in both exports, a ``(first, end)`` pair, or a `Block`.
+        same_outside: Also require the two runs to have the same token ids everywhere outside
+            the block (the event-block transplant of a minimal pair, as `aim mech transplant`
+            runs it): coordinates alone can agree while the tokens differ (AUD-MECH-11).
 
     Returns:
         The aligned block (its `name` is the span key when one was given or the pair equals
         one of the donor's spans).
 
     Raises:
-        BlockAlignmentError: The named span differs in length or start between the runs, or a
-            tagged span overlapping the block has different coordinates in the two runs.
+        BlockAlignmentError: The named span differs in length or start between the runs, a
+            tagged span overlapping the block has different coordinates in the two runs, or
+            (with `same_outside`) a token outside the block differs.
         ValueError: Unknown span key, or a pair outside either sequence or empty.
 
     Examples:
@@ -412,6 +420,22 @@ def align_block(donor: TokenExport, recipient: TokenExport, block: BlockLike) ->
                 f"{'recipient' if d_span is None else 'donor'} has"
             )
         raise BlockAlignmentError(_mismatch(key, d_span, r_span, d_id, r_id))
+    if same_outside:
+        if len(donor.input_ids) != len(recipient.input_ids):
+            raise BlockAlignmentError(
+                f"{d_id} has {len(donor.input_ids)} tokens and {r_id} {len(recipient.input_ids)}: "
+                f"they must be token-identical outside the block [{first}, {end})"
+            )
+        differ = [
+            i for i, (a, b) in enumerate(zip(donor.input_ids, recipient.input_ids, strict=True))
+            if a != b and not first <= i < end
+        ]  # fmt: skip
+        if differ:
+            raise BlockAlignmentError(
+                f"{d_id} and {r_id} differ outside the block [{first}, {end}) at {len(differ)} "
+                f"token(s), first at position {differ[0]}: a transplant of the block would not "
+                "be the only difference between the runs"
+            )
     return Block(first, end, name)
 
 
@@ -813,6 +837,54 @@ def load_hf(model: str, *, dtype: torch.dtype, device: str | torch.device) -> An
 
     loaded: Any = AutoModelForCausalLM.from_pretrained(model, dtype=dtype)
     return loaded.to(device).eval()
+
+
+def hf_from_bridge(bridge: TransformerBridge) -> Any:
+    """A plain Hugging Face causal LM that shares `bridge`'s weight tensors (no copy), eval mode.
+
+    The model is built from the bridge's ``original_model.config`` on the meta device, then every
+    parameter and buffer is pointed at the bridge's own tensor of the same name (the bridge's
+    ``_original_component`` wrappers stripped). Its forward pass runs the plain ``transformers``
+    modules, never the bridge's components or hooks, so `transplant_hf` on it is still the second,
+    independent implementation path; only the weights are shared. For a 7B/8B model in bfloat16
+    this saves the 15-16 GB a second `load_hf` copy would take (MECH-KV-009).
+
+    Raises:
+        ValueError: the bridge has no ``original_model``, or a tensor the plain model needs is
+            missing from it (an architecture whose bridge renames weights).
+    """
+    from transformers import AutoModelForCausalLM
+
+    original = getattr(bridge, "original_model", None)
+    if original is None:
+        raise ValueError("the bridge has no original_model to share weights with")
+    tensors: dict[str, torch.Tensor] = {}
+    named = [*original.named_parameters(remove_duplicate=False),
+             *original.named_buffers(remove_duplicate=False)]  # fmt: skip
+    for name, tensor in named:
+        tensors.setdefault(name.replace("._original_component", ""), tensor)
+    first = next(original.parameters())
+    with torch.device("meta"):
+        model: Any = AutoModelForCausalLM.from_config(original.config, dtype=first.dtype)
+    wanted = [*(n for n, _ in model.named_parameters(remove_duplicate=False)),
+              *(n for n, _ in model.named_buffers(remove_duplicate=False))]  # fmt: skip
+    missing = [n for n in wanted if n not in tensors]
+    if missing:
+        raise ValueError(
+            f"the bridge's model has no tensor for {missing[:3]} ({len(missing)} in all)"
+        )
+    for name in wanted:
+        owner, _, attr = name.rpartition(".")
+        module = model.get_submodule(owner)
+        tensor = tensors[name]
+        if attr in module._parameters:
+            module._parameters[attr] = (
+                tensor if isinstance(tensor, torch.nn.Parameter)
+                else torch.nn.Parameter(tensor, requires_grad=False)
+            )  # fmt: skip
+        else:
+            module._buffers[attr] = tensor
+    return model.eval()
 
 
 def _hf_device(model: Any) -> torch.device:

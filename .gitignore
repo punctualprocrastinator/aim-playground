@@ -35,4 +35,7 @@ receipt.json
 # except the golden logs that pin log back-compat (GOLD-007, GOLD-011)
 !tests/golden/logs/
 !tests/golden/logs/*.eval
+# and the recorded mock group logs used as test fixtures (INT-GRP-008)
+!tests/data/group_logs/
+!tests/data/group_logs/*.eval
 .env

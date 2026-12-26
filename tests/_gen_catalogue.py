@@ -78,6 +78,10 @@ AREAS = {
         "Unit: controller",
         "Who speaks when is fixed by the spec; the model only fills live turns.",
     ),
+    "GRP": (
+        "Unit: groups (experimental)",
+        "N agents, each with its own view; a fixed schedule; private turns reach only their recipients.",
+    ),
     "CPRT": (
         "Unit: counterparts",
         "Scripted, frozen-real and live counterpart text, with provenance.",
@@ -110,6 +114,14 @@ AREAS = {
         "Reference data pinned; port proved byte-exact; statistics reproduced.",
     ),
     "INT-PN": ("Integration: PopulationNorms", "First N>2 setting (after v0.1)."),
+    "INT-GRP": (
+        "Integration: group episodes (experimental)",
+        "GroupReserve end to end on aim/mock: attribution, per-agent replay, N=2 parity, N=3..6.",
+    ),
+    "INT-GM": (
+        "Integration: group monitor (experimental)",
+        "GroupMonitor end to end on aim/mock: shared text byte-identical, placebos, known-answer organisms.",
+    ),
     "DEMO": (
         "Runnable examples (`examples/`)",
         "Box 1 showcase and Stage 1 exit runner, money rules, demo notebook; aim/mock only.",
@@ -202,6 +214,10 @@ AREAS = {
         "Third-party behaviour we rely on, checked at both ends of the supported range.",
     ),
     "SEC": ("Security", "Stub-only tools, no network, no secrets, safe loading, supply chain."),
+    "VIZ": (
+        "Unit: figures (experimental)",
+        "Figures agree with the card, explain themselves and are byte-deterministic.",
+    ),
     "STUDIO": (
         "Studio (`aim studio`, `[studio]` extra)",
         "The no-code app mirrors the CLI, keeps other web pages and API keys out, and meets the brand and AA contrast.",
@@ -209,6 +225,11 @@ AREAS = {
     "DOC": ("Documentation", "Examples run; public API is documented; required files exist."),
     "PKG": ("Packaging and release", "Version, metadata, extras, typed marker, build."),
     "META": ("Suite self-checks", "The catalogue and the tests cannot drift apart."),
+    "AUD": (
+        "Audit reproducers (independent audit of 0.1.0, `tests/audit_0_1_0/`)",
+        "Strict-xfail reproducers for the findings in `docs/dev/audit-0.1.0.md`. Each asserts the "
+        "correct behaviour, so it xfails today and loses its mark when its finding is fixed.",
+    ),
 }
 
 SMOKE_ROWS = [

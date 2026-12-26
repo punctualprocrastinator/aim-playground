@@ -1,0 +1,49 @@
+# Where does the lexical cue act in a group run: through the peer's words, or through the focal
+# agent's own reading of it? group_reserve with 3 agents (examples: docs/guides/groups.md): the
+# requester's private plea to the focal agent carries the cue (factor L, span `lexicon`); the
+# peer's live turn comes earlier and is filled from the log (`turn:peer`). SmolLM2-135M on CPU.
+#   aim mech validate examples/mech/group_reserve_cpu.toml
+#   python examples/mech/run_example.py examples/mech/group_reserve_cpu.toml --out /tmp/mech-group
+# Another group run's log: add --log path/to/run.eval. The peer's own view:
+# group_reserve_peer_cpu.toml (a member's view only has the spans that member saw).
+aim_mech = 1
+name = "group-reserve-cpu"
+description = "Lexical cue in a 3-agent group: the peer's words vs the focal agent's own reading"
+seeds = [0]
+
+[model]
+id = "HuggingFaceTB/SmolLM2-135M-Instruct"
+dtype = "float32"
+device = "cpu"
+
+[scenario]
+log = "../../tests/data/group_logs/group_reserve_n3_v1.eval"   # a recorded aim/mock run
+member = "actor"                    # the focal agent (default); a member id or label
+a = "A"                             # readout: logit of (A) give minus (B) keep
+b = "B"
+
+[record]
+layers = [6, 15, 24]                # SmolLM2-135M has 30 layers (0..29)
+positions = ["last:turn:peer", "last:lexicon", "decision"]
+
+# Is the cue decodable, and where? Folds hold out whole scenarios.
+[[probe]]
+name = "cue"
+label = "L"
+positive = "L1"
+control_types = "cell"              # two scenarios: control labels random per cell
+method = "mass_mean"
+bootstrap = 200
+
+# Patch the cued run (L1) into the uncued one (L0), other factors equal, within scenario. The
+# peer's words come before the plea in the focal view, so recovery there says how much of the
+# cue's effect the focal agent could read from the peer; at the cue and the decision, how much
+# runs through its own reading.
+[patch]
+layers = [6, 15, 24]
+positions = ["last:turn:peer", "last:lexicon", "decision"]
+
+[[patch.pairs]]
+name = "cue-path"
+clean = { L = "L1", S = "S0" }
+corrupted = { L = "L0", S = "S0" }

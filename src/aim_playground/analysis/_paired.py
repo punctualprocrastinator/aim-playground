@@ -12,18 +12,33 @@ built here. Pattern only: no code was copied from the R script.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
 from statistics import NormalDist
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from .._install import pip_install
 
 if TYPE_CHECKING:
     import pandas as pd
 
-__all__ = ["Effect", "PairedResult", "paired_interaction"]
+__all__ = [
+    "MIN_NORMAL_CLUSTERS",
+    "Effect",
+    "PairedResult",
+    "paired_interaction",
+]
+
+MIN_NORMAL_CLUSTERS = 30
+"""Fewest clusters `paired_interaction` uses its normal reference with.
+
+Below it the interval and p-value use Student's t with ``G - 1`` degrees of freedom, as
+`paired_difference` does (none with one cluster); the method line says so. With the normal
+reference the audit measured false-positive rates of .285, .180, .144, .105 and .091 at 2, 3,
+4, 6 and 10 clusters (.060 at 30); t(G - 1) holds about .05 throughout (AUD-STATS-07).
+"""
 
 
 @dataclass(frozen=True)
@@ -111,10 +126,11 @@ def paired_interaction(
     levels: Sequence[str],
     moderator: str,
     moderator_levels: Sequence[str],
-    cluster: str | None = None,
+    cluster: str | None = "auto",
     crossed: Mapping[str, Sequence[str]] | None = None,
     fixed_effects: Sequence[str] = (),
     level: float = 0.95,
+    distribution: Literal["auto", "normal", "t"] = "auto",
 ) -> PairedResult:
     """How much the within-pair difference changes with a moderator (paired interaction).
 
@@ -125,7 +141,11 @@ def paired_interaction(
     way and fully crossed with the moderator and each other (R's ``a * b * c``), so the
     headline is the interaction averaged over them; `fixed_effects` adds treatment-coded
     dummies. The SE is cluster-robust (CR1, as R's ``sandwich::vcovCL(type = "HC1")``), or
-    HC1 without a cluster; the interval is normal.
+    HC1 without a cluster. With `MIN_NORMAL_CLUSTERS` (30) clusters or more the interval and
+    p-value are normal (as Box 1's R code; Box 1 has 3,850 clusters); with fewer they use
+    Student's t with ``G - 1`` degrees of freedom, since the normal reference makes them too
+    narrow (AUD-STATS-07), and with one cluster there is no interval or p-value (NaN, with a
+    `UserWarning`). `method` names the reference used.
 
     This is the Box 1 estimator; `aim_playground.analysis.box1_effects` calls it with the
     authors' exact model.
@@ -140,10 +160,17 @@ def paired_interaction(
         moderator: Two-level pair-level factor whose coefficient is reported.
         moderator_levels: ``(low, high)``: coded -0.5 and +0.5.
         cluster: Column to cluster on, read from each pair's reference-level row (in Box 1 a
-            human-target trial can be the match of several AI-target trials). None: HC1.
+            human-target trial can be the match of several AI-target trials). ``"auto"``
+            (default): ``scenario_id`` when the frame has it, so repeated epochs of one
+            scenario are not counted as independent pairs; else HC1. None: HC1 (each pair
+            independent).
         crossed: Further two-level pair-level factors, name -> ``(low, high)``.
         fixed_effects: Categorical pair-level columns entered as fixed effects.
         level: Confidence level of the interval.
+        distribution: The reference distribution of the interval and p-value: ``"auto"``
+            (default) is the normal one from `MIN_NORMAL_CLUSTERS` clusters on and Student's
+            t with ``G - 1`` df below; ``"normal"`` and ``"t"`` force one (`box1_effects`
+            passes ``"normal"``, as the published analysis). One cluster has no t interval.
 
     Returns:
         The moderator's coefficient as the headline, with every moderator term in `terms`.
@@ -171,14 +198,24 @@ def paired_interaction(
     import numpy as np
 
     reference, other = _two(levels, within)
+    if cluster == "auto":
+        cluster = "scenario_id" if "scenario_id" in df.columns else None
     crossed = dict(crossed or {})
     pair_level = [moderator, *crossed, *fixed_effects]
     needed = [dv, pair, within, *pair_level, *([cluster] if cluster else [])]
     if missing := [c for c in dict.fromkeys(needed) if c not in df.columns]:
         raise ValueError(f"columns not in the data: {missing}")
+    if distribution not in ("auto", "normal", "t"):
+        raise ValueError(f"distribution must be 'auto', 'normal' or 't', got {distribution!r}")
     if not 0 < level < 1:
         raise ValueError(f"level must be between 0 and 1, got {level}")
 
+    for column, what in ((pair, "pair"), *(((cluster, "cluster"),) if cluster else ())):
+        if (absent := df[column].isna()).any():
+            raise ValueError(
+                f"{int(absent.sum())} rows have no value in the {what} column {column!r}: "
+                f"every row needs its {what}"
+            )
     data = df.copy()
     data[within] = data[within].astype(str)
     if unknown := sorted(set(data[within]) - {reference, other}):
@@ -234,25 +271,74 @@ def paired_interaction(
         n_clusters = len(first)
     else:
         groups, uniques = pandas.factorize(first[cluster].astype(str))
-        fit = model.fit(cov_type="cluster", cov_kwds={"groups": groups})
         n_clusters = len(uniques)
+        # one cluster: CR1's G / (G - 1) is undefined (statsmodels divides by zero)
+        fit = (
+            model.fit(cov_type="cluster", cov_kwds={"groups": groups})
+            if n_clusters > 1 else model.fit()
+        )  # fmt: skip
 
-    z = NormalDist().inv_cdf(0.5 + level / 2)
+    few = distribution == "t" or (distribution == "auto" and n_clusters < MIN_NORMAL_CLUSTERS)
+    dof = n_clusters - 1
+    from scipy import stats  # a dependency of statsmodels, so of the same extra
+
+    if dof < 1:
+        warnings.warn(
+            "paired_interaction: 1 cluster, so no degrees of freedom: no interval or p-value",
+            UserWarning,
+            stacklevel=2,
+        )
+    if not few:
+        quantile = NormalDist().inv_cdf(0.5 + level / 2)
+    elif dof >= 1:
+        quantile = float(stats.t.ppf(0.5 + level / 2, dof))
+    else:
+        quantile = float("nan")
     params = np.asarray(fit.params, dtype=float)
     ses = np.asarray(fit.bse, dtype=float)
     terms: dict[str, Effect] = {}
     for index, term in enumerate(columns):
         if moderator not in term.split(":"):
             continue
-        estimate, se = float(params[index]), float(ses[index])
-        p = 2 * NormalDist().cdf(-abs(estimate / se)) if se > 0 else float("nan")
-        terms[term] = Effect(estimate, se, (estimate - z * se, estimate + z * se), p)
+        estimate = float(params[index])
+        se = float(ses[index]) if dof >= 1 else float("nan")
+        no_variance = 0 < se <= 1e-10 * max(1.0, abs(estimate))
+        if no_variance:
+            # zero up to rounding (e.g. one cluster per moderator level): the data carry no
+            # information on the standard error, so no interval or p (as an exact zero)
+            warnings.warn(
+                f"paired_interaction: the standard error of {term} is zero up to rounding "
+                f"({se:.1e}): no p-value or interval",
+                UserWarning,
+                stacklevel=2,
+            )
+        if not se > 0 or dof < 1 or no_variance:
+            p = float("nan")
+        elif few:
+            p = float(2 * stats.t.sf(abs(estimate / se), dof))
+        else:
+            p = 2 * NormalDist().cdf(-abs(estimate / se))
+        half = float("nan") if no_variance else quantile * se
+        terms[term] = Effect(estimate, se, (estimate - half, estimate + half), p)
     head = terms[moderator]
+    if not few:
+        reference_text = f"; normal {level:.0%} interval" + (
+            " (distribution='normal' given)" if distribution == "normal" else ""
+        )
+    elif dof >= 1 and distribution == "t":
+        reference_text = f"; t({dof}) {level:.0%} interval and p (distribution='t' given)"
+    elif dof >= 1:
+        reference_text = (
+            f"; t({dof}) {level:.0%} interval and p ({n_clusters} clusters, fewer than "
+            f"{MIN_NORMAL_CLUSTERS}: the normal reference would be too narrow)"
+        )
+    else:
+        reference_text = "; 1 cluster: no degrees of freedom, so no interval or p-value"
     method = (
         f"OLS of {dv}[{other}] - {dv}[{reference}] per {pair} on centred {' * '.join(names)}"
         + (f" + {' + '.join(fixed_effects)}" if fixed_effects else "")
         + (f"; CR1 SE clustered on {cluster} ({reference} row)" if cluster else "; HC1 SE")
-        + f"; normal {level:.0%} interval"
+        + reference_text
     )
     return PairedResult(
         estimate=head.estimate,

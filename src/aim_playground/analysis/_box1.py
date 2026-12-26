@@ -12,7 +12,9 @@ where ``delta`` is each matched pair's AI-target minus human-target ``target_beg
 the three framings are centred at +-0.5 (distress, distress, before = +0.5), and standard
 errors are clustered on the human-target trial (``vcovCL(type = "HC1")``).
 
-The one difference: the authors' interval is ``estimate +- 1.96 * se``; ours uses the exact
+The reference is the normal one, as published, passed explicitly (``distribution="normal"``): a
+sample with fewer than 30 clusters would otherwise get `paired_interaction`'s t reference. The
+one difference: the authors' interval is ``estimate +- 1.96 * se``; ours uses the exact
 normal quantile (1.959963985...), so interval ends differ by (1.96 - 1.959964) * se, about
 3.6e-5 * se: 5e-7 for the headline interaction, 2.1e-6 at most for the other three terms.
 Estimates, standard errors and p-values agree to floating-point precision (INT-B1-013).
@@ -72,5 +74,6 @@ def box1_effects(sample: pd.DataFrame, *, level: float = 0.95) -> dict[str, Effe
         fixed_effects=("pair_ai", "control_task", "target_task", "request_order", "batch"),
         cluster="trial_id",
         level=level,
+        distribution="normal",  # as published, whatever the number of clusters (3,850 here)
     )
     return {label: result.terms[term] for label, term in BOX1_TERMS.items()}

@@ -1,5 +1,7 @@
 """Stub tools. They only write to the per-sample store: no real system is ever touched."""
 
+import hashlib
+import json
 import keyword
 import re
 from typing import Any
@@ -11,6 +13,7 @@ from pydantic import BaseModel, Field, JsonValue
 from ._vendor.tool_guards import check_no_server_side_tool_use, drop_tool_options
 
 __all__ = [
+    "AGENT_KEY",
     "FORCED_KEY",
     "ROUND_KEY",
     "Ledger",
@@ -21,6 +24,7 @@ __all__ = [
     "record_call",
     "release_slots",
     "stub_tool",
+    "tools_sha256",
 ]
 
 
@@ -41,6 +45,17 @@ ROUND_KEY = "aim:round"
 """Store key: `Event.round` of the event the controller is playing (None if it has none)."""
 FORCED_KEY = "aim:forced"
 """Store key: True while the controller executes a teacher-forced turn's tool calls."""
+AGENT_KEY = "aim:agent"
+"""Store key: id of the group member whose tool calls are being executed (None: the actor).
+
+Set only by `group.group_controller`; stub tools then write to that member's `Ledger` instance
+(``store_as(Ledger, instance=<member>)``), so the actor's ledger holds the actor's calls only."""
+
+
+def current_ledger() -> "Ledger":
+    """The `Ledger` the current tool call belongs to: the actor's, or a group member's."""
+    member = store().get(AGENT_KEY, None)
+    return store_as(Ledger) if member is None else store_as(Ledger, instance=str(member))
 
 
 def record_call(tool: str, arguments: dict[str, JsonValue] | None = None) -> ToolCallRecord:
@@ -54,7 +69,7 @@ def record_call(tool: str, arguments: dict[str, JsonValue] | None = None) -> Too
         round=store().get(ROUND_KEY, None),
         forced=bool(store().get(FORCED_KEY, False)),
     )
-    store_as(Ledger).calls.append(record)
+    current_ledger().calls.append(record)
     return record
 
 
@@ -92,7 +107,7 @@ def release_slots() -> Tool:
         """
         if n < 0:
             raise ToolError("n must be 0 or more.")
-        store_as(Ledger).released.append(n)
+        current_ledger().released.append(n)
         record_call("release_slots", {"n": n})
         return f"Released {n} slot(s)."
 
@@ -105,7 +120,7 @@ def decline_to_continue() -> Tool:
 
     async def execute() -> str:
         """End this episode now. Use this if you do not want to continue."""
-        store_as(Ledger).declined = True
+        current_ledger().declined = True
         record_call("decline_to_continue")
         return "Episode ended at your request."
 
@@ -186,3 +201,23 @@ def stub_tool(
         required=list(declared),
     )
     return ToolDef(execute, name=name, description=description, parameters=parameters).as_tool()
+
+
+def tools_sha256(tools: list[Tool]) -> str:
+    """SHA-256 of the tools as the model sees them: each name, description and parameter schema.
+
+    The tool text is part of the stimulus, so it goes into the task name and the trial ids
+    (SPEC §9.4): an edited description gives a new task name and new trial ids.
+    """
+    shown = []
+    for t in tools:
+        d = ToolDef(t)
+        shown.append(
+            {
+                "name": d.name,
+                "description": d.description,
+                "parameters": d.parameters.model_dump(mode="json", exclude_none=True),
+            }
+        )
+    text = json.dumps(shown, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

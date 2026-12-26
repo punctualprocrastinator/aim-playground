@@ -138,7 +138,7 @@ once, each with its line number and a suggested fix. Common ones:
 | `unknown-key` | A misspelt key, such as `senarios` | Use the suggested spelling <!-- codespell:ignore --> |
 | `no-placebo` | No factor has `placebo: true` | Add a factor whose levels should not matter |
 | `unknown-placeholder` | `{wordng}` in a message | Fix the name, or add the factor or scenario value |
-| `unused-factor` | A factor that no text uses | Use it in a placeholder, or remove it |
+| `unused-factor` | A factor that no text uses, or whose levels never reach the model (only in option text, only after the last `decide`, the label of a silent agent, levels with the same text) | Use it in the briefing or a line before the last `decide`, make its levels differ, or remove it |
 | `no-decide` | The conversation never reaches `- decide` | Add `- decide` where the model acts |
 
 The full list of problem codes is in the [format reference](../reference/scenario-format.md).
@@ -211,7 +211,7 @@ When the rehearsal looks right, run a real model with a spending cap:
 aim run plea.yaml --model openai/gpt-4o --cost-limit 2.00 --out runs/gpt4o
 ```
 
-The exit code tells a script what happened: `0` every check passed, `1` at least one check failed (the logs and
+The exit code tells a script what happened: `0` no check failed (the last line names any check that gave no verdict), `1` at least one check failed (the logs and
 card are still written), `2` a usage error or a refused paid run, `3` the run itself failed.
 
 ## What a scenario file cannot do

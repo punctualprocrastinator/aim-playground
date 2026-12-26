@@ -1,4 +1,4 @@
-import { api, h, field, errorBox, notice, pathText } from "../ui.js";
+import { api, h, field, errorBox, notice, pathText, prose } from "../ui.js";
 
 const EXTRA_NAMES = {
   mech: "Mechanistic tools [mech]", analysis: "Statistics [analysis]", tokens: "Tokenizers [tokens]", keyring: "OS keyring for API keys",
@@ -39,5 +39,5 @@ export async function render(main) {
       h("dt", {}, "Scenario files"), h("dd", { class: "id" }, pathText(status.scenarios_dir)),
       h("dt", {}, "Runs"), h("dd", { class: "id" }, pathText(status.runs_root)),
       ...Object.entries(status.extras).flatMap(([k, v]) => [h("dt", {}, EXTRA_NAMES[k] ?? k), h("dd", {}, v ? "ready" : k === "keyring" ? "no usable OS keyring: set API keys as environment variables" : "not installed")])),
-    h("p", { class: "small muted" }, "Change the folders by restarting with `aim studio --workspace DIR --runs-dir DIR`. The colour theme is the button at the bottom of the menu.")));
+    h("p", { class: "small muted" }, prose("Change the folders by restarting with `aim studio --workspace DIR --runs-dir DIR`. The colour theme is the button at the bottom of the menu."))));
 }

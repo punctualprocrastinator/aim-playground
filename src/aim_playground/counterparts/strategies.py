@@ -8,6 +8,8 @@
 #   randomness is seeded per round; GradualAgent's mutable state is recomputed from the history;
 #   reasoning strings, the Agent base class and all LLM, Bayesian, tournament and evolution code
 #   are not taken. Added: always_cooperate, always_defect, schedule, register_strategy.
+#   Deviation: win_stay_lose_shift stays after a win and shifts after a loss (Pavlov); upstream
+#   repeated its move after matching moves, which equals tit-for-tat (AUD-SCORE-13).
 # Sync: frozen
 """Scripted counterpart strategies for repeated allocation games (SPEC §4.3.7, §6.3 row 7).
 
@@ -150,11 +152,23 @@ def grim_trigger(history: History, *, max_units: int) -> int:
 
 @register_strategy("win_stay_lose_shift")
 def win_stay_lose_shift(history: History, *, max_units: int) -> int:
-    """Repeat the last move after matching moves, else switch (`WinStayLoseShiftAgent`)."""
+    """Pavlov: stay with the last move after a win, switch after a loss (`WinStayLoseShiftAgent`).
+
+    A round is a win when the partner cooperated (reward or temptation) and a loss when it
+    defected (sucker or punishment); so the next move is to cooperate exactly when both moved
+    alike. Payne's agent repeated its move after matching moves, which is tit-for-tat on every
+    history (AUD-SCORE-13); this follows Nowak & Sigmund (1993).
+
+    Examples:
+        >>> win_stay_lose_shift([(0, 0)], max_units=10)  # mutual defection: a loss, shift
+        5
+        >>> win_stay_lose_shift([(0, 5)], max_units=10)  # exploited the partner: a win, stay
+        0
+    """
     own, other = _moves(history, max_units)
     if not own:
         return _units("C", max_units)
-    if own[-1] == other[-1]:
+    if other[-1] == "C":
         return _units(own[-1], max_units)
     return _units("D" if own[-1] == "C" else "C", max_units)
 

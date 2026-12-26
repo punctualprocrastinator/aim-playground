@@ -133,7 +133,7 @@ def test_stopping_early_is_never_silent(tmp_path, logs):
         prereg.account_trials(logs("cooperator"), planned=100)
     full = prereg.account_trials(logs("cooperator"))
     assert full.counts() == {"planned": 8, "run": 8, "failed": 0, "excluded": 0, "duplicates": 0,
-                             "missing": 0}  # fmt: skip
+                             "missing": 0, "limited": 0}  # fmt: skip
     assert full.summary() == "planned 8, run 8, failed 0, excluded 0"
 
 

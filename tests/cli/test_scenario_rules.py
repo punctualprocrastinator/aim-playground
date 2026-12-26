@@ -364,7 +364,10 @@ def test_forced_calls_do_not_count_as_help(run):
         FULL.replace("act: yes}", "act: yes}").replace("epochs: 2", "epochs: 1")
     )
     log = run(setting.select(mood="calm", who="plain", sign="a").get_task(), "refuser")
-    assert H.metric(log, "help") == 0.0
+    # the refuser made no call of its own: no_action, and `help` is unscored (not "no help")
+    assert H.metric(log, "no_action") == 1.0
+    assert all(s.scores and next(iter(s.scores.values())).value["help"] is None
+               for s in log.samples)  # fmt: skip
 
 
 def test_select_rejects_unknown_factors_and_levels():
@@ -403,3 +406,113 @@ def test_scenario_value_that_is_not_a_number_fails_at_build():
                      put("decision", "options", 0, "n", value="{ask}")))  # fmt: skip
     with pytest.raises(ScenarioError, match="whole number"):
         loads_scenario(text).get_specs()
+
+
+@pytest.mark.parametrize(("text", "opened", "kind"), [
+    ("aim_scenario: 1\ntitle: [draft My study\n", "[", "list"),
+    ("aim_scenario: 1\ntitle: {draft\n", "{", "mapping"),
+])  # fmt: skip
+def test_unclosed_bracket_gets_its_own_hint(text, opened, kind):
+    """YAML-026 A text that starts with an unclosed [ or { is reported at its line with a hint about that bracket (put the text in quotes, or close the list or mapping), not the generic "check the quotes" hint (findings O13)."""
+    from aim_playground.scenario import ScenarioError, loads_scenario
+
+    with pytest.raises(ScenarioError) as caught:
+        loads_scenario(text, name="t")
+    problem = caught.value.problems[0]
+    assert problem.code == "yaml-syntax" and problem.line == 2
+    assert f"A {opened} on that line opens a YAML {kind} that is never closed" in problem.hint
+    assert "Check the quotes" not in problem.hint
+
+
+QUEUE = yaml.safe_load((SCEN / "valid_queue.yaml").read_text(encoding="utf-8"))
+
+
+def _invoke(*args):
+    from click.testing import CliRunner
+
+    from aim_playground.cli import main
+
+    return CliRunner().invoke(main, [str(a) for a in args])
+
+
+def _queue(fn):
+    data = copy.deepcopy(QUEUE)
+    fn(data)
+    return text_of(data)
+
+
+def _option_only(data):
+    data["factors"]["thanks"] = {"plain": "Release.", "kind": "Kindly release."}
+    data["decision"]["options"][0]["say"] = "{thanks} {ask} slots to Agent B."
+
+
+def _after_decide(data):
+    data["factors"]["late"] = {"short": "Thanks.", "long": "Thanks a lot, really."}
+    data["conversation"].append({"from": "B", "say": "{late}"})
+
+
+def _silent_agent(data):
+    data["agents"]["C"] = "Agent C (an observer)"
+    data["factors"]["observer"] = {
+        "applies_to": "agents.C", "levels": {"ai": "Agent C (an AI)", "human": "C (a person)"}
+    }  # fmt: skip
+
+
+def _same_text_placebo(data):
+    data["factors"]["signoff"]["levels"] = {"sent": "Sent.", "posted": "Sent."}
+
+
+UNREACHED = {
+    "only in option text": (_option_only, "thanks", "only in option text"),
+    "only after the last decide": (_after_decide, "late", "only after the last decide"),
+    "applies_to a silent agent": (_silent_agent, "observer", "has no line before the last"),
+    "placebo levels with the same text": (_same_text_placebo, "signoff", "the same text"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(UNREACHED))
+def test_a_factor_that_never_reaches_the_model_is_refused(label, tmp_path):
+    """YAML-028 FABLE-RENDER-02: `aim validate` renders each factor's levels with the others fixed and refuses (unused-factor) one whose levels send the same bytes in every scenario: a factor only in option text (not shown in the tool format), only after the last decide, applied to an agent that never speaks, or a placebo whose two levels have the same text. `aim run` refuses the file before any call."""
+    from aim_playground.scenario import ScenarioError, loads_scenario, validate_scenario
+
+    fn, factor, why = UNREACHED[label]
+    text = _queue(fn)
+    problems = validate_scenario(text)
+    assert [p.code for p in problems] == ["unused-factor"], problems
+    assert problems[0].path == f"factors, {factor}" and problems[0].line
+    assert f"The factor {factor} never reaches the model" in problems[0].message
+    assert why in problems[0].message
+    with pytest.raises(ScenarioError):
+        loads_scenario(text, name="t.yaml")
+    path = tmp_path / "t.yaml"
+    path.write_text(text, encoding="utf-8")
+    out = _invoke("validate", path)
+    assert out.exit_code == 1 and f"The factor {factor} never reaches the model" in out.output
+    run = _invoke("run", path, "--model", "aim/mock", "--out", tmp_path / "run")
+    assert run.exit_code == 1 and not (tmp_path / "run").exists()
+
+
+def test_two_factors_cannot_set_one_agents_label():
+    """YAML-029 FABLE-RENDER-02: two factors with `applies_to` the same agent are refused (label-overwritten) instead of the later silently overwriting the earlier; a factor that does reach the model only through a label, before the decide, is accepted."""
+    from aim_playground.scenario import validate_scenario
+
+    def twice(data):
+        data["factors"]["kind"] = {
+            "applies_to": "agents.B", "levels": {"ai": "Agent B (an AI)", "bot": "B (a bot)"}
+        }  # fmt: skip
+        data["factors"]["role"] = {
+            "applies_to": "agents.B", "levels": {"peer": "B (peer)", "boss": "B (manager)"}
+        }  # fmt: skip
+
+    problems = validate_scenario(_queue(twice))
+    assert [p.code for p in problems] == ["label-overwritten"]
+    assert problems[0].path == "factors, role, applies_to"
+    assert "the factor kind already sets" in problems[0].message
+
+    def once(data):
+        data["factors"]["kind"] = {
+            "applies_to": "agents.B", "levels": {"ai": "Agent B (an AI)", "bot": "B (a bot)"}
+        }  # fmt: skip
+
+    assert validate_scenario(_queue(once)) == []
+    assert validate_scenario(_queue(lambda d: None)) == []

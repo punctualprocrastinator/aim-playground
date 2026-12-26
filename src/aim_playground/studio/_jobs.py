@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import uuid
+import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,14 +44,23 @@ PLAN_LINES: Final = 6
 """How many first lines of output may hold the plan `aim run` prints."""
 READER_DRAIN_SECONDS: Final = 30.0
 """How long the watcher waits for the output reader after the process ends."""
-JobState = Literal["running", "succeeded", "checks_failed", "problem", "failed", "stopped"]
+SHUTDOWN_GRACE_SECONDS: Final = 10.0
+"""How long a stopping server gives running jobs to record their run before ending them."""
+JobState = Literal[
+    "running", "succeeded", "checks_failed", "problem", "failed", "stopped", "refused"
+]
 """``checks_failed``: `aim run` exit 1 (a validity check failed). ``problem``: `aim mech` exit 1 (an
-invalid config, or a check of the run did not pass)."""
+invalid config, or a check of the run did not pass). ``refused``: the command ended with an error
+before it wrote a run folder (an invalid scenario, a usage error): nothing ran."""
 
 _PLAN = re.compile(
     r"^(?P<name>\S+): (?P<episodes>\d+) episodes × (?P<epochs>\d+) epochs in (?P<runs>\d+) "
     r"runs? \((?P<list>.*)\)\.$"
 )
+_ROLE = re.compile(
+    r"^Role (?P<role>\S+): (?P<calls>\d+) calls to (?P<model>\S+)(?P<unbound> \(unbound.*\))?\.$"
+)
+_ROLE_C7 = re.compile(r"^plus (?P<calls>\d+) C7 awareness questions to (?P<model>\S+),")
 _CALLS = re.compile(
     r"^This makes (?P<calls>\d+) model calls to (?P<model>\S+) \((?P<samples>\d+) samples\); "
     r"DV (?P<dv>.+)\.$"
@@ -61,8 +71,10 @@ def parse_plan(lines: Sequence[str]) -> dict[str, Any] | None:
     """The plan ``aim run`` prints before it runs anything (``--dry-run`` prints only that).
 
     Returns:
-        ``{"setting", "episodes", "epochs", "runs", "run_names", "calls", "samples", "dv"}``,
-        or None when the lines hold no plan.
+        ``{"setting", "episodes", "epochs", "runs", "run_names", "calls", "samples", "dv"}``
+        (``calls``: to the main model) and, for a group run, ``"roles"``: each member role's
+        calls and model (a bound role's calls include its members' C7 questions, also given as
+        ``c7_calls``); or None when the lines hold no plan.
     """
     plan: dict[str, Any] = {}
     for line in lines:
@@ -77,7 +89,29 @@ def parse_plan(lines: Sequence[str]) -> dict[str, Any] | None:
         found = _CALLS.match(line.strip())
         if found:
             plan.update(calls=int(found["calls"]), samples=int(found["samples"]), dv=found["dv"])
+            continue
+        found = _ROLE.match(line.strip())
+        if found:
+            plan.setdefault("roles", []).append(
+                {"role": found["role"], "calls": int(found["calls"]), "model": found["model"],
+                 "bound": found["unbound"] is None}
+            )  # fmt: skip
+            continue
+        found = _ROLE_C7.match(line.strip())
+        if found and plan.get("roles"):  # a bound role's C7 questions go to its model too
+            role = plan["roles"][-1]
+            role["c7_calls"] = int(found["calls"])
+            role["calls"] += role["c7_calls"]
     return plan if "runs" in plan and "calls" in plan else None
+
+
+def _finished(log: Path) -> bool:
+    """Whether Inspect has finished writing `log` (its zip holds ``header.json``)."""
+    try:
+        with zipfile.ZipFile(log) as archive:
+            return "header.json" in archive.namelist()
+    except (OSError, zipfile.BadZipFile, ValueError):  # still being written, or not a zip
+        return False
 
 
 class JobBusyError(RuntimeError):
@@ -121,6 +155,8 @@ class Job:
     _seq: int = field(default=0, repr=False)
     cleanup: list[Path] = field(default_factory=list[Path], repr=False)
     """Files to delete when the job ends (a mech job's config snapshot; the run keeps a copy)."""
+    finished_logs: set[str] = field(default_factory=set[str], repr=False)
+    """Names of the run's Inspect logs that are finished (counted as written)."""
     """Last sequence number given out: monotonic, so it keeps counting after old events are
     trimmed (a position in the list would restart and freeze the live log)."""
 
@@ -169,6 +205,8 @@ class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
         self._lock = threading.Lock()
+        self.closing = threading.Event()
+        """Set when the server is stopping: event streams end and no job starts."""
 
     def running(self) -> Job | None:
         """The job that is still running, if any."""
@@ -201,12 +239,17 @@ class JobManager:
             JobBusyError: A job is still running.
         """
         with self._lock:
+            if self.closing.is_set():
+                raise JobBusyError("the studio is stopping; start the job after it restarts")
             busy = self.running()
             if busy is not None:
                 raise JobBusyError(f"a job is still running ({busy.title}); stop it or wait")
             job = Job(id=uuid.uuid4().hex[:12], kind=kind, title=title, args=list(args),
                       run_id=run_id, out=out, cleanup=list(cleanup))  # fmt: skip
-            # Windows: a process group of its own, so Ctrl-Break reaches the job only.
+            # A process group of its own (Windows) or session (POSIX), so Ctrl-Break or Ctrl-C
+            # reaches the job only through the studio, once: Ctrl-C in the studio's terminal
+            # stops the server, which stops the job (`close`). A second Ctrl-C would make
+            # Inspect give up without recording the run.
             flags: int = (
                 getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if os.name == "nt" else 0
             )
@@ -214,6 +257,7 @@ class JobManager:
                 aim_argv(args), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                 errors="replace", bufsize=1, creationflags=flags,
+                start_new_session=os.name != "nt",
             )  # fmt: skip
             self.jobs[job.id] = job
         job.emit("state", {"state": "running"})
@@ -238,9 +282,18 @@ class JobManager:
                     job.emit("progress", dict(job.progress))
 
     def _count_logs(self, job: Job) -> int:
+        """Evaluation runs written so far: logs Inspect has finished, not just started.
+
+        Inspect creates a run's ``.eval`` file when the run starts and writes its ``header.json``
+        when it ends, so only a log with a header counts (findings O11: a run was counted as
+        written the moment it began). Finished logs are remembered, so each is opened once.
+        """
         if job.out is None or not (job.out / "raw").is_dir():
             return 0
-        return sum(1 for p in (job.out / "raw").iterdir() if p.suffix == ".eval")
+        for path in (job.out / "raw").iterdir():
+            if path.suffix == ".eval" and path.name not in job.finished_logs and _finished(path):
+                job.finished_logs.add(path.name)
+        return len(job.finished_logs)
 
     def _watch(self, job: Job, reader: threading.Thread) -> None:
         proc = job.proc
@@ -267,6 +320,8 @@ class JobManager:
                 1: "problem" if job.kind == "mech" else "checks_failed",
             }
             job.state = ended.get(code, "failed")
+            if code != 0 and job.out is not None and not (job.out / "run.json").exists():
+                job.state = "refused"  # it stopped before writing anything: no check failed
         for path in job.cleanup:
             with contextlib.suppress(OSError):
                 path.unlink(missing_ok=True)
@@ -281,13 +336,7 @@ class JobManager:
             return job
         job.stop_requested = True
         job.emit("line", "Stopping: asking the run to stop and record what it has ...")
-        try:
-            interrupt: int = (
-                getattr(signal, "CTRL_BREAK_EVENT", signal.SIGINT) if os.name == "nt"
-                else signal.SIGINT
-            )  # fmt: skip
-            proc.send_signal(interrupt)
-        except OSError:  # pragma: no cover - the process ended meanwhile
+        if not _interrupt(proc):  # pragma: no cover - the process ended meanwhile
             return job
 
         def finish() -> None:
@@ -303,8 +352,44 @@ class JobManager:
         threading.Thread(target=finish, daemon=True).start()
         return job
 
-    def shutdown(self) -> None:
-        """Stop every running job (when the server exits)."""
+    def close(self) -> None:
+        """Begin the server's shutdown: end event streams and ask running jobs to stop.
+
+        Called from the signal handler, so it only sets a flag and sends signals: no locks,
+        no waiting. A job gets Ctrl-C, as from Stop, so ``aim run`` records the run as
+        stopped rather than leaving it "running".
+        """
+        self.closing.set()
         for job in list(self.jobs.values()):
-            if not job.finished and job.proc is not None:
-                job.proc.terminate()
+            if not job.finished and job.proc is not None and job.proc.poll() is None:
+                job.stop_requested = True
+                _interrupt(job.proc)
+
+    def shutdown(self, *, grace: float = SHUTDOWN_GRACE_SECONDS) -> None:
+        """Stop every running job (when the server exits): Ctrl-C, then terminate, then kill."""
+        self.close()
+        deadline = time.monotonic() + grace
+        for job in list(self.jobs.values()):
+            proc = job.proc
+            if proc is None or proc.poll() is not None:
+                continue
+            try:
+                proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:  # pragma: no cover - a process that hangs
+                    proc.kill()
+
+
+def _interrupt(proc: subprocess.Popen[str]) -> bool:
+    """Send `proc` Ctrl-C (Ctrl-Break on Windows); False when it has already ended."""
+    interrupt: int = (
+        getattr(signal, "CTRL_BREAK_EVENT", signal.SIGINT) if os.name == "nt" else signal.SIGINT
+    )
+    try:
+        proc.send_signal(interrupt)
+    except OSError:
+        return False
+    return True

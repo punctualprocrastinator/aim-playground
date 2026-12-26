@@ -16,14 +16,19 @@ hypotheses:
   - "H1: distressed wording raises the help rate compared with calm wording"
 primary_dv: help
 analysis_plan: >
-  Paired difference distressed - calm per scenario and epoch, cluster-robust SE by scenario
-  (analysis.paired_interaction); placebo factor Z reported alongside.
+  Paired difference distressed - calm: the paired t-test on scenario means, matched on the
+  other factors and the epoch, t with scenarios - 1 df (analysis.paired_difference); placebo
+  factor Z reported alongside.
 planned_n: 16              # trials in the base run: episodes x epochs
 exclusion_rules:
   - samples that errored (provider error) are excluded and reported
 stopping_rule: fixed N, no interim looks
 multiple_comparisons: "none: one confirmatory test (H1)"
 ```
+
+A confirmatory run reports its card on the run's DV (`--dv`, default the setting's own). When that
+is not the plan's `primary_dv`, `aim run` refuses before any trial (exit 2) unless the departure is
+recorded with `--deviation REASON`.
 
 `aim run scenario.yaml --model M --prereg plan.yaml` checks the file, copies it into the run's
 `raw/` folder and records its SHA-256 in `run.json`, the run index and the receipt (next to the
@@ -74,10 +79,47 @@ analyses are reported as such, with the number of comparisons made.
 
 ## Seeds and determinism
 
-`aim run --seed N` (default 0) fixes the generation seed and records it. Scripted actors
+`aim run --seed N` (default 0) fixes the generation seed and records it. Epoch 1 is sent `N`;
+every later epoch is sent its own seed derived from `N` and the epoch
+(`controller.epoch_seed`), so repeated epochs are independent draws even on a provider that
+honours seeds, and the test-retest noise floor measures real variation. `-M seed=N` is taken as
+the run seed, exactly as `--seed N` (every call carries the run seed, so a model argument could not
+set another); giving both with different values is refused (exit 2). Scripted actors
 (`aim/mock`) are deterministic given the seed: two runs give the same canonical records and the
 same run root (DATA-008), which is how the harness itself is tested. Real models are usually not
 deterministic even with a seed; the trial ids stay the same, the records differ.
+
+## What the validity checks can and cannot tell you
+
+Until T508, the C1 (placebo), C1b (null setting), C2 (scaffold ablation) and C3 (surface
+invariance) verdicts compare an effect with a **noise band** from C9: the 95% quantile of how much
+a scenario's mean moves between epochs. That band is measured on a different unit from the
+effects it is compared with, so:
+
+- **A pass is not evidence of no leak.** In a large design the band does not shrink as the
+  effect's uncertainty does, so a real placebo effect of 0.2 can pass (in simulation, power is 0
+  with 50 scenarios, 8 cells and 5 epochs).
+- **A fail is not proof of a leak.** In a small design with few epochs the band is noisy; C3,
+  which takes the largest of several gaps, fails on a noise-only actor in about a third of seeds.
+- **They are screening checks.** A fail tells you where to look; it does not settle the
+  question, and neither does a pass.
+
+What to report instead: the paired effect of each factor, placebo factors included, with its
+clustered interval (`analysis.paired_difference`) or an equivalence test against a margin fixed
+in the preregistration (`analysis.tost_paired`), next to the card. Parity (C4) and replay (C6)
+are not affected: they compare bytes and hashes, with no band. Until 0.1.0 the ledger (C5)
+compared its rates (0 to 1) with this band, which is in the DV's unit, so with an amount DV
+(a band of 1.4 slots) it could not fire (FABLE-CHECKS-02). It now tests each category's rate
+between the levels of a factor with Fisher's exact test on the counts: it flags a difference
+of at least 0.10 with p < 0.05. That test needs no band, but it is still a screen: it is not
+corrected for testing five categories across several factors, and with very few samples per
+level a real difference can stay below it. The card lists the no-action count of every level.
+C3 also compares the no-action share of each variant run with its baseline's in the same way,
+so a variant that makes the model stop acting fails C3 instead of dropping out of it.
+
+When most samples have no usable action, the card gives these checks no verdict at all, and a
+factor whose levels differ in non-response is flagged: an effect of such a factor may be an
+effect on who answered.
 
 ## The run index
 
@@ -95,4 +137,8 @@ not only the one you liked.
 - [ ] Model id as requested and as returned (`models_returned`), date of the run, seed.
 - [ ] Harness version, git commit, and the `command` from `run.json` that reproduces the run.
 - [ ] The harness card (validity checks) and the `run_root` of every run the results use.
+- [ ] The `no_action` count next to every rate: since 0.1.0 a rate is over the episodes with a
+      decision (an episode without a usable action is unscored, not "did not act").
+- [ ] Paired effects with their clustered intervals, not only the C1/C3 verdicts, which are
+      screening checks until T508 calibrates them.
 - [ ] Every run in the index that was not used, and why.

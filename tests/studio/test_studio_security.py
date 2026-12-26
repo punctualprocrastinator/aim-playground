@@ -72,20 +72,26 @@ def test_token_is_required(studio):
     assert "printed in the terminal" in bare.get("/").text
     assert bare.get("/api/status", headers={TOKEN_HEADER: "wrong"}).status_code == 401
     assert _bare(studio, {COOKIE_NAME: "wrong"}).get("/api/status").status_code == 401
+    gate = studio.config.gate
+    assert _bare(studio, {gate.cookie_name: "wrong"}).get("/api/status").status_code == 401
+    assert _bare(studio, {COOKIE_NAME: TOKEN}).get("/api/status").status_code == 401
     assert bare.get("/static/css/studio.css").status_code == 200
     assert bare.get("/static/css/studio.css", headers={"host": "evil.example"}).status_code == 403
 
 
 def test_session_link_sets_a_strict_cookie(studio):
-    """STUDIO-022 The printed link (?token=) is swapped for an HttpOnly, SameSite=Strict cookie and a redirect to a clean URL; the cookie then opens the page, whose token feeds the API calls."""
+    """STUDIO-022 The printed link (?token=) is swapped for an HttpOnly, SameSite=Strict cookie and a redirect that carries the token in the URL fragment only (never sent to a server; the page keeps it for its tab); the cookie then opens the page, which does not contain the token (AUD-REV-004)."""
     bare = _bare(studio)
     first = bare.get(f"/?token={TOKEN}")
-    assert first.status_code == 303 and first.headers["location"] == "/"
+    assert first.status_code == 303 and first.headers["location"] == f"/#t={TOKEN}"
     cookie = first.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
-    page = _bare(studio, {COOKIE_NAME: TOKEN}).get("/")
-    assert page.status_code == 200 and f'content="{TOKEN}"' in page.text
-    assert _bare(studio, {COOKIE_NAME: TOKEN}).get("/api/status").status_code == 200
+    gate = studio.config.gate
+    name, value = first.headers["set-cookie"].split(";")[0].split("=", 1)
+    assert (name, value) == (gate.cookie_name, gate.cookie_value) and TOKEN not in value
+    page = _bare(studio, {name: value}).get("/")
+    assert page.status_code == 200 and TOKEN not in page.text
+    assert _bare(studio, {name: value}).get("/api/status").status_code == 200
 
 
 def test_dns_rebinding_and_cross_origin_are_refused(studio):
@@ -107,7 +113,7 @@ def test_dns_rebinding_and_cross_origin_are_refused(studio):
 def test_writes_need_the_token_header(studio):
     """STUDIO-024 Changing anything needs the token in a custom header, which a page on another origin cannot send without a CORS preflight the server never answers: the cookie alone (cross-site request forgery) is refused; so are oversized bodies."""
     bare = _bare(studio)
-    with_cookie = _bare(studio, {COOKIE_NAME: TOKEN})
+    with_cookie = _bare(studio, {studio.config.gate.cookie_name: studio.config.gate.cookie_value})
     body = {"scenario": "plea.yaml", "model": "aim/mock"}
     for method, path in (
         ("POST", "/api/jobs"),

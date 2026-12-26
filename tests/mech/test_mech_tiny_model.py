@@ -236,7 +236,7 @@ def test_bridge_helpers_refuse_bad_input(bridge, export, torch, monkeypatch):
 
 
 TARGETS = os.environ.get(
-    "AIM_MECH_MODELS", "meta-llama/Meta-Llama-3.1-8B-Instruct,Qwen/Qwen2.5-7B-Instruct"
+    "AIM_MECH_MODELS", "meta-llama/Llama-3.1-8B-Instruct,Qwen/Qwen2.5-7B-Instruct"
 ).split(",")
 
 

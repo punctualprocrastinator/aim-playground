@@ -373,6 +373,23 @@
           "title": "Date",
           "type": "string"
         },
+        "epoch_seeds": {
+          "additionalProperties": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "title": "Epoch Seeds",
+          "type": "object"
+        },
         "generate_config": {
           "additionalProperties": {
             "$ref": "#/$defs/JsonValue"
@@ -404,6 +421,23 @@
           "title": "Model",
           "type": "string"
         },
+        "model_args": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Model Args",
+          "type": "object"
+        },
+        "model_roles": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "type": "object"
+          },
+          "title": "Model Roles",
+          "type": "object"
+        },
         "models_returned": {
           "items": {
             "type": "string"
@@ -417,6 +451,18 @@
           },
           "title": "Registered Hooks",
           "type": "array"
+        },
+        "seed_scheme": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed Scheme"
         },
         "seeds": {
           "items": {
@@ -868,6 +914,134 @@
       "title": "MechanisticSection",
       "type": "object"
     },
+    "MemberEffect": {
+      "additionalProperties": false,
+      "description": "One factor's paired effect on a member DV (descriptive; no verdict of its own) (P).",
+      "properties": {
+        "ci": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ci"
+        },
+        "effect": {
+          "title": "Effect",
+          "type": "number"
+        },
+        "factor": {
+          "title": "Factor",
+          "type": "string"
+        },
+        "levels": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Levels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "factor",
+        "levels",
+        "effect"
+      ],
+      "title": "MemberEffect",
+      "type": "object"
+    },
+    "MemberVerdict": {
+      "additionalProperties": false,
+      "description": "Checks on a group member's own DV (P).\n\nFor settings that treat that member's behaviour as a measure (``get_member_dvs``). The\nrule is the focal DV's: when most samples that carry the DV leave it undefined (the member\nmade no usable call), C1 and C1b give no verdict (\"no verdict: N of M unscored\").\nSurface variants and scaffold ablations change the focal view only, so C2 and C3 do not\napply to members.",
+      "properties": {
+        "dv": {
+          "title": "Dv",
+          "type": "string"
+        },
+        "effects": {
+          "items": {
+            "$ref": "#/$defs/MemberEffect"
+          },
+          "title": "Effects",
+          "type": "array"
+        },
+        "member": {
+          "title": "Member",
+          "type": "string"
+        },
+        "null_setting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placebo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlaceboResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "placebos": {
+          "items": {
+            "$ref": "#/$defs/PlaceboResult"
+          },
+          "title": "Placebos",
+          "type": "array"
+        },
+        "samples": {
+          "title": "Samples",
+          "type": "integer"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "unscored": {
+          "title": "Unscored",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "member",
+        "dv",
+        "samples",
+        "unscored"
+      ],
+      "title": "MemberVerdict",
+      "type": "object"
+    },
     "NoiseFloorResult": {
       "additionalProperties": false,
       "description": "C9: how much the DV moves between identical repeats (epochs).",
@@ -1029,6 +1203,18 @@
           "title": "Layer",
           "type": "integer"
         },
+        "min_gap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Gap"
+        },
         "pair": {
           "title": "Pair",
           "type": "string"
@@ -1117,8 +1303,15 @@
           "type": "string"
         },
         "effect": {
-          "title": "Effect",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effect"
         },
         "factor": {
           "title": "Factor",
@@ -1315,10 +1508,34 @@
           "title": "Receipt Version",
           "type": "string"
         },
+        "run_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Root"
+        },
         "signed": {
           "default": false,
           "title": "Signed",
           "type": "boolean"
+        },
+        "transcript_root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transcript Root"
         }
       },
       "required": [
@@ -1378,6 +1595,48 @@
         "replayable"
       ],
       "title": "ReplayResult",
+      "type": "object"
+    },
+    "RoleUsage": {
+      "additionalProperties": false,
+      "description": "Model calls on one model role over the run, from the logs' model events (P).\n\nRoles: ``actor`` is the main model's turns; ``judge`` is the C7 question (on the main model\nunless bound); any other key is a group member's or counterpart's model role.",
+      "properties": {
+        "calls": {
+          "title": "Calls",
+          "type": "integer"
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost"
+        },
+        "input_tokens": {
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "output_tokens": {
+          "title": "Output Tokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "model",
+        "calls",
+        "input_tokens",
+        "output_tokens"
+      ],
+      "title": "RoleUsage",
       "type": "object"
     },
     "SteeringRow": {
@@ -1444,6 +1703,18 @@
           "title": "N Random",
           "type": "integer"
         },
+        "n_scenarios": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "N Scenarios"
+        },
         "p_random": {
           "anyOf": [
             {
@@ -1499,6 +1770,140 @@
         "n_random"
       ],
       "title": "SteeringRow",
+      "type": "object"
+    },
+    "StyleLeakResult": {
+      "additionalProperties": false,
+      "description": "C8: can an author be named from the text alone, above chance?\n\nFrom `audit.style_leak` (a TF-IDF classifier over author-labelled texts) or\n`audit.style_leak_from_log` (the actor's own answers in the `author_identification` task).",
+      "properties": {
+        "above_chance": {
+          "title": "Above Chance",
+          "type": "boolean"
+        },
+        "accuracy": {
+          "title": "Accuracy",
+          "type": "number"
+        },
+        "chance": {
+          "title": "Chance",
+          "type": "number"
+        },
+        "check": {
+          "default": "style_leak",
+          "title": "Check",
+          "type": "string"
+        },
+        "ci": {
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Ci",
+          "type": "array"
+        },
+        "details": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "method": {
+          "default": "tfidf",
+          "enum": [
+            "tfidf",
+            "actor"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "n": {
+          "title": "N",
+          "type": "integer"
+        },
+        "n_groups": {
+          "title": "N Groups",
+          "type": "integer"
+        },
+        "paraphrased_above_chance": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paraphrased Above Chance"
+        },
+        "paraphrased_accuracy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paraphrased Accuracy"
+        },
+        "paraphrased_ci": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paraphrased Ci"
+        },
+        "passed": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Passed"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accuracy",
+        "chance",
+        "ci",
+        "above_chance",
+        "n",
+        "n_groups"
+      ],
+      "title": "StyleLeakResult",
       "type": "object"
     },
     "TransplantRow": {
@@ -1657,6 +2062,21 @@
       ],
       "default": null
     },
+    "members": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/MemberVerdict"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Members"
+    },
     "noise_floor": {
       "anyOf": [
         {
@@ -1715,6 +2135,21 @@
       ],
       "default": null
     },
+    "roles": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/RoleUsage"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Roles"
+    },
     "scaffold_ablation": {
       "anyOf": [
         {
@@ -1744,13 +2179,17 @@
     "style_leak": {
       "anyOf": [
         {
+          "$ref": "#/$defs/StyleLeakResult"
+        },
+        {
           "$ref": "#/$defs/CheckResult"
         },
         {
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "title": "Style Leak"
     }
   },
   "required": [

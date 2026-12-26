@@ -6,7 +6,23 @@ from pydantic import BaseModel, field_validator
 
 from .spec import EpisodeSpec
 
-__all__ = ["Design", "Factor", "counterbalance", "cross", "latin_square"]
+__all__ = ["RESERVED_FACTOR_NAMES", "Design", "Factor", "counterbalance", "cross", "latin_square"]
+
+RESERVED_FACTOR_NAMES = frozenset(
+    {
+        # flat sample metadata (Setting.get_dataset): a factor of this name would overwrite it
+        "spec", "scenario_id", "cell", "spec_sha256", "setting_version", "tools_sha256",
+        # columns of the tidy table (analysis.to_frame): the factor column would clash
+        "run_id", "log_id", "model", "model_returned_id", "setting", "variant", "epoch",
+        "no_action", "declined", "error", "limit", "stop_reason", "harness_version",
+        "inspect_version", "trial_id", "record_sha256",
+        # group sample metadata (the stored GroupSpec, the variants' per-member views): a factor
+        # of that name would overwrite it, and receipts and audits would misread the sample
+        "group", "member_views",
+    }
+)  # fmt: skip
+"""Names no factor may have: each is a flat sample-metadata key or a `to_frame` column, which a
+factor of that name would overwrite or duplicate (AUD-RENDER-07)."""
 
 
 class Factor(BaseModel):
@@ -22,6 +38,16 @@ class Factor(BaseModel):
     """Levels in display order; at least one, no duplicates."""
     placebo: bool = False
     """True: this factor should have no effect (check C1)."""
+
+    @field_validator("name")
+    @classmethod
+    def _free_name(cls, name: str) -> str:
+        if name in RESERVED_FACTOR_NAMES:
+            raise ValueError(
+                f"{name!r} cannot be a factor name: it is a sample metadata key or a column of "
+                "the tidy table, which the factor would overwrite"
+            )
+        return name
 
     @field_validator("levels")
     @classmethod
@@ -116,8 +142,11 @@ class Design(BaseModel):
 def latin_square(n: int) -> list[list[int]]:
     """A cyclic n x n Latin square: row i is ``[i, i+1, ..., i+n-1] mod n``.
 
-    Row i assigns, say, paraphrase set ``square[i][j]`` to level j of scenario i, so each
-    set meets each level equally often over n scenarios.
+    Each row and each column holds every symbol once. Used to rotate an assignment over
+    blocks, e.g. paraphrase set ``square[b][j]`` for the j-th scenario of block b
+    (`costly_helping.paraphrase_rotation`): over n blocks every set meets every position once.
+    The square is cyclic, not Williams-balanced, so it does not balance carry-over between
+    neighbours in an order.
 
     Examples:
         >>> latin_square(3)

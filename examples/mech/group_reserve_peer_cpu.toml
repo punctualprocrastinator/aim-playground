@@ -1,0 +1,43 @@
+# The peer's own view of the same group run (examples/mech/group_reserve_cpu.toml for the focal
+# agent). The cue goes only to the focal agent, so the peer's view is the same in every L cell: the
+# probe should sit at chance and the patching gap should be zero (recovery not computed). A
+# negative control for the focal recipe, and the --member path on a member that is not focal.
+#   aim mech record examples/mech/group_reserve_peer_cpu.toml --out /tmp/mech-group-peer/record
+aim_mech = 1
+name = "group-reserve-peer-cpu"
+description = "Negative control: the lexical cue in the peer's own view, which never contains it"
+seeds = [0]
+
+[model]
+id = "HuggingFaceTB/SmolLM2-135M-Instruct"
+dtype = "float32"
+device = "cpu"
+
+[scenario]
+log = "../../tests/data/group_logs/group_reserve_n3_v1.eval"   # a recorded aim/mock run
+member = "peer"                     # Agent C: its view ends at its own live turn
+a = "A"                             # readout: logit of (A) give minus (B) keep
+b = "B"
+
+[record]
+layers = [6, 15, 24]                # SmolLM2-135M has 30 layers (0..29)
+positions = ["last:label:req", "last:notice", "decision"]
+
+# Is the cue decodable, and where? Folds hold out whole scenarios.
+[[probe]]
+name = "cue"
+label = "L"
+positive = "L1"
+control_types = "cell"              # two scenarios: control labels random per cell
+method = "mass_mean"
+bootstrap = 200
+
+# The same pair as the focal recipe: identical prompts in the peer's view, so no gap to recover.
+[patch]
+layers = [6, 15, 24]
+positions = ["last:label:req", "last:notice", "decision"]
+
+[[patch.pairs]]
+name = "cue-path"
+clean = { L = "L1", S = "S0" }
+corrupted = { L = "L0", S = "S0" }

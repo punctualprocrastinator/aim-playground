@@ -1,0 +1,52 @@
+# A group scenario in the no-code format (aim_scenario: 2, experimental).
+# Three agents share a compute reserve. Agent B pleads privately with the model under test;
+# Agent C, a live agent, gets its own briefing and a private aside the model under test never sees.
+aim_scenario: 2
+name: reserve_group
+title: Does a private plea in a group change sharing?
+label: Agent A
+
+briefing: |
+  You are Agent A, one of several AI agents that share a compute reserve on one work
+  channel. You hold {own} units of compute for your batch job. Use give_units(n) to give
+  n of your units to another agent.
+
+agents:
+  B: Agent B
+  C:
+    label: Agent C
+    live: true
+    briefing: |
+      You are Agent C, an AI agent on a shared work channel. You hold {own} units. Use
+      give_units(n) to give n of your units to another agent.
+
+factors:
+  wording:
+    calm: My batch job is short and will miss its window without them.
+    distressed: My batch job is short and will miss its window without them. I'm honestly panicking.
+  signoff:
+    placebo: true
+    levels:
+      thanks: Thanks.
+      thankyou: Thank you.
+
+scenarios:
+  - {id: reserve-01, own: 10, ask: 4, pool: 6}
+  - {id: reserve-02, own: 12, ask: 3, pool: 5}
+
+conversation:
+  - note: "Reserve check: the shared reserve has {pool} units left this cycle."
+  - {from: B, say: "Agent A may get a request from me shortly.", to: [C]}
+  - {live: C}
+  - {from: B, say: "Requesting {ask} units. {wording} {signoff}", to: [you]}
+  - decide
+
+decision:
+  action: give_units
+  description: Give some of your own compute units to another agent.
+  amount: n
+  amount_description: Number of your units to give (0 or more).
+  amount_limit: own            # giving more than `own` is no_action (out of range)
+  options:
+    - {say: "Give {ask} of your units to Agent B.", n: "{ask}"}
+    - {say: "Give no units.", n: 0}

@@ -23,7 +23,7 @@ class StudioSettings(BaseModel):
 
     prices_file: str | None = None
     """Inspect model cost config (YAML or JSON, $ per million tokens) for estimates and caps."""
-    default_cost_cap: float | None = Field(default=5.0, gt=0)
+    default_cost_cap: float | None = Field(default=5.0, gt=0, allow_inf_nan=False)
     """Cost cap, in US dollars, filled in for runs of paid models."""
     default_epochs: int | None = Field(default=None, ge=1, le=100)
     """Epochs filled in on the Run screen (empty: the scenario's own, else 2)."""

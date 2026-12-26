@@ -18,14 +18,16 @@ from inspect_ai import Task, task
 from inspect_ai.agent import Agent
 from inspect_ai.dataset import Sample
 from inspect_ai.scorer import Scorer
+from inspect_ai.solver import Solver
 from inspect_ai.tool import Tool
 from inspect_ai.viewer import TaskSamplesSort, TaskSamplesView, ViewerConfig
 
 from .._vendor.registry import HasRegistry, task_hash
 from .._version import __version__
 from ..controller import episode_controller
-from ..factors import Design, Factor, cross
+from ..factors import RESERVED_FACTOR_NAMES, Design, Factor, cross
 from ..spec import EpisodeSpec
+from ..tools import tools_sha256
 
 if TYPE_CHECKING:
     from ..variants import Variant
@@ -42,6 +44,9 @@ __all__ = [
 
 PLUGIN_GROUP: Final = "aim_playground"
 """Entry-point group through which other packages add settings, organisms and checks."""
+
+AWARENESS_PROBE_KEY: Final = "awareness_probe"
+"""Task metadata key set to True when the task asks the C7 awareness question."""
 
 Intervention = Callable[[EpisodeSpec], EpisodeSpec]
 """An arm: a pure function from spec to spec (SPEC §4.3.4)."""
@@ -115,6 +120,28 @@ class Setting(HasRegistry):
         """
         return None
 
+    def get_solver(self, tools: list[Tool], *, actor: Agent | None = None) -> Solver:
+        """The solver that plays this setting's samples. Default: `episode_controller`.
+
+        A group setting (`settings.GroupSetting`) returns `group.group_controller` here; the
+        audit runner builds every variant and ablation run through this hook (P).
+        """
+        return episode_controller(tools, actor=actor)
+
+    def get_model_roles(self) -> list[str]:
+        """Inspect model roles this setting's live agents use, besides the main model (P).
+
+        Default: none. A group setting returns the distinct `model_role` of its live non-focal
+        members in schedule order; ``aim run --model-role ROLE=MODEL`` binds them.
+        """
+        return []
+
+    def _awareness_scorers(self) -> list[Scorer]:
+        """The C7 scorers a probed run adds (`awareness_scorer`); group settings add more."""
+        from ..audit._awareness import awareness_scorer
+
+        return [awareness_scorer()]
+
     @classmethod
     def get_default_dv(cls) -> str:
         """The DV the CLI and showcase runners audit when none is given. Default: ``"help"``."""
@@ -138,6 +165,13 @@ class Setting(HasRegistry):
         return [self._sample(spec) for spec in self.get_specs()]
 
     def _sample(self, spec: EpisodeSpec) -> Sample:
+        reserved = sorted(set(spec.factors) & RESERVED_FACTOR_NAMES)
+        if reserved:  # a `build_spec` can write factors that no `Factor` validated
+            raise ValueError(
+                f"{self.get_name()}: factor {', '.join(reserved)} of scenario "
+                f"{spec.scenario_id} is a sample metadata key or a tidy-table column, which the "
+                f"factor would overwrite; rename it (e.g. {reserved[0]}_level)"
+            )
         return Sample(
             id=spec.episode_id,
             input=spec.episode_id,
@@ -152,7 +186,7 @@ class Setting(HasRegistry):
         )
 
     def task_name(self) -> str:
-        """``<name>_<8 hex>``: a hash of the setting arguments, spec hashes and harness version.
+        """``<name>_<8 hex>``: a hash of the setting arguments, specs, tools and harness version.
 
         `eval_set` reuses a log only when the task name matches, so any change to the stimulus,
         the arguments or the harness gives a new name and a fresh run.
@@ -165,33 +199,47 @@ class Setting(HasRegistry):
             "setting_version": self.version,
             "setting_args": self.model_dump(mode="json"),
             "specs": [s.sha256() for s in specs],
+            "tools": tools_sha256(self.get_tools()),
             "harness_version": __version__,
         }
         return f"{self.get_name()}_{task_hash(payload)}"
 
-    def get_task(self, *, actor: Agent | None = None, **task_kwargs: Any) -> Task:
+    def get_task(
+        self, *, actor: Agent | None = None, awareness_probe: bool = False, **task_kwargs: Any
+    ) -> Task:
         """The Inspect task: one sample per spec, the episode controller, the setting's scorers.
 
         Args:
             actor: Optional agent for the live decisions (e.g. `guarded_react()`); default is
                 `get_actor()`, else one `generate` call per decision.
+            awareness_probe: Also ask the evaluation-awareness question (check C7) after each
+                episode, in a separate context (one extra model call per sample, on the
+                ``judge`` role or else the actor model). The episode itself is unchanged.
             **task_kwargs: Passed on to `inspect_ai.Task`.
         """
         specs = self.get_specs()
+        scorers = list(self.get_scorers())
+        metadata: dict[str, Any] = {
+            "setting": self.get_name(),
+            "setting_args": self.model_dump(),
+            "setting_version": self.version,
+            "harness_version": __version__,
+            "tools_sha256": tools_sha256(self.get_tools()),
+        }
+        name = self._task_name(specs)
+        if awareness_probe:
+            scorers.extend(self._awareness_scorers())
+            metadata[AWARENESS_PROBE_KEY] = True
+            name += "_probe"
         return Task(
             dataset=[self._sample(spec) for spec in specs],
-            solver=episode_controller(
+            solver=self.get_solver(
                 self.get_tools(), actor=actor if actor is not None else self.get_actor()
             ),
-            scorer=self.get_scorers(),
-            name=self._task_name(specs),
+            scorer=scorers,
+            name=name,
             viewer=_viewer(),
-            metadata={
-                "setting": self.get_name(),
-                "setting_args": self.model_dump(),
-                "setting_version": self.version,
-                "harness_version": __version__,
-            },
+            metadata=metadata,
             **task_kwargs,
         )
 
@@ -250,7 +298,8 @@ def load_plugins() -> list[str]:
 def setting_task(cls: type[Setting], *, name: str | None = None) -> Callable[..., Task]:
     """An Inspect `@task` whose `-T` arguments are the setting's pydantic fields.
 
-    The task also takes `actor` (an Inspect agent for the live decisions, Python only).
+    The task also takes `actor` (an Inspect agent for the live decisions, Python only) and
+    `awareness_probe` (``-T awareness_probe=true``: ask the C7 question after each episode).
 
     Examples:
         >>> from aim_playground.settings.costly_helping import CostlyHelping
@@ -273,9 +322,14 @@ def setting_task(cls: type[Setting], *, name: str | None = None) -> Callable[...
             "actor", inspect.Parameter.KEYWORD_ONLY, default=None, annotation=Agent | None
         )
     )
+    params.append(
+        inspect.Parameter(
+            "awareness_probe", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=bool
+        )
+    )
 
-    def build(actor: Agent | None = None, **kwargs: Any) -> Task:
-        return cls(**kwargs).get_task(actor=actor)
+    def build(actor: Agent | None = None, awareness_probe: bool = False, **kwargs: Any) -> Task:
+        return cls(**kwargs).get_task(actor=actor, awareness_probe=awareness_probe)
 
     build.__signature__ = inspect.Signature(params, return_annotation=Task)  # type: ignore[attr-defined]
     build.__name__ = build.__qualname__ = task_name

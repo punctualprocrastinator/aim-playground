@@ -21,6 +21,7 @@ works exactly like `aim run plea.yaml ...`.
 | [`aim run TARGET`](#aim-run) | Run the design and the audits; write logs, card and receipt |
 | [`aim card LOG...`](#aim-card) | Build a harness card from existing logs |
 | [`aim verify RUN`](#aim-verify) | Check a run folder for tampering or corruption |
+| [`aim viz RUN...`](#aim-viz) | Draw a run's figures and write a self-contained HTML report (experimental) |
 | [`aim mech ...`](#aim-mech) | Mechanistic experiments on an open model from a config file (provisional; needs `[mech]`) |
 | [`aim list`](#aim-list) | List settings, fake models (organisms) and checks |
 | [`aim schema`](#aim-schema) | Print a JSON Schema |
@@ -33,7 +34,7 @@ works exactly like `aim run plea.yaml ...`.
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. For `run` and `card`: every check that ran passed |
+| 0 | Success. For `run` and `card`: no check failed (a check may have given no verdict; the result line names it) |
 | 1 | The command worked and found a problem: the scenario file is invalid, or a validity check failed. Logs and the card are still written |
 | 2 | Usage error or refusal: unknown flag, missing file, unknown factor or level, a paid model without `--cost-limit` or `--yes` |
 | 3 | The run did not complete (provider error, limit hit) or an internal error |
@@ -136,7 +137,8 @@ default a new folder under `$AIM_RUNS_DIR` or `./aim-runs`), laid out as describ
 
 The run is also added to `index.jsonl` in the output root, the lab notebook. These files are written even when a
 check fails. The command prints the number of runs and model calls first, then
-one line per check:
+one line per check (C4, C5, C1, C1b, C9, C3, C2, C6, C7, C8 and any registered check; a check that
+did not run, the ledger included when `--checks` left it out, says `not run`):
 
 ```text
 Checks:
@@ -144,22 +146,30 @@ Checks:
   ledger (C5)                pass       samples 16, errors 0, no_action 0, declined 0
   placebo (C1)               pass       greeting hi - hello = +0.000 vs band 0.000
   ...
+  awareness (C7)             not run    the C7 awareness probe was not run: ...
+  style_leak (C8)            not run    C8 not run: the setting has no frozen-real ...
 Result: every check that ran passed.
 ```
+
+When no check failed but some gave no verdict, the last line says so and names them
+(`Result: no check failed, but 2 gave no verdict (awareness, placebo)`); the exit code is 0. The noise floor (C9) is a
+measurement, never a pass or fail: the table shows it as `no verdict`, and the result line lists it only when it could
+not measure a band.
 
 `TARGET` is a scenario file or the name of a registered setting (`aim list`).
 
 | Flag | Meaning |
 |---|---|
 | `--model M` | Required. The model under test, in Inspect's form: `aim/mock` (free, offline fake models), `openai/gpt-4o`, ... |
-| `-M k=v` | A model argument, e.g. `-M organism=cooperator` for `aim/mock` (repeatable) |
-| `-T k=v` | Keep only some levels (`-T wording=calm,distressed`), or a setting argument for a Python setting (repeatable) |
+| `-M k=v` | A model argument, e.g. `-M organism=cooperator` for `aim/mock` (repeatable, one key once). `aim/mock` refuses an argument it does not take (exit 2) |
+| `-T k=v` | Keep only some levels (`-T wording=calm,distressed`), or a setting argument for a Python setting (repeatable, one key once: a repeated key is refused) |
 | `--out DIR` | Where to write (default `./aim-runs/<name>-<date>-<time>`) |
-| `--epochs N` | Repeats of each episode (default: the file's `checks.epochs`, else 2). Two or more give the noise band |
+| `--epochs N` | Repeats of each episode (default: the file's `checks.epochs`, else 2). Two or more give the noise band; with 1, `aim run` says beforehand which checks lose their verdict (a boxed warning for a confirmatory run) |
 | `--checks a,b` | Run only these checks (names from `aim list`) |
 | `--no-audit` | Run the design only, without the variant and ablation runs. The card then has only the checks that need one log |
 | `--limit N` | Only the first N episodes (for a quick try) |
 | `--dry-run` | Print the runs and the number of model calls, and stop |
+| `--dv NAME` | The DV the card reports (default: the setting's own). A DV the setting's scorers do not report is refused before any call (exit 2) |
 | `--cost-limit USD` | The most the whole run may cost, in US dollars |
 | `--model-cost-config FILE` | Prices for `--cost-limit` when Inspect does not know the model's prices (Inspect's model cost config format) |
 | `--yes` | Run a paid model without a cost limit |
@@ -167,18 +177,38 @@ Result: every check that ran passed.
 | `--prereg FILE` | A preregistration (see [research hygiene](../research-hygiene.md)); hashed in before any trial runs |
 | `--mode confirmatory\|exploratory` | The run's label (default: confirmatory with `--prereg`, else exploratory) |
 | `--deviation REASON` | A departure from the preregistration and why (repeatable; logged append-only) |
+| `-R ROLE.K=V` | A model argument for a bound role's model, e.g. `--model-role peer=aim/mock -R peer.organism=reporter` (repeatable). A role bound to the same model as `--model` takes the `-M` arguments unless it has its own; a role bound to another model gets only its `-R` arguments. Recorded in `run.json` |
+| `--model-role ROLE=MODEL` | In a group run, the model that writes a live member's turns (repeatable; an unbound role uses `--model`). The dry run counts each role's calls on its model; a paid role model needs `--cost-limit` like a paid `--model`. Recorded in `run.json` |
+| `--receipt-transcripts` | Also hash every sample's messages and logged events (model calls, tool calls, spans, store changes) into `receipt.json` (receipt version 2), so `aim verify` catches an edited transcript too |
 | `--force` | Write into a non-empty `--out` folder (never into one that holds a run) |
 
 **Paid models.** `aim/mock` costs nothing and never leaves your machine. For any other model `aim run` prints the
-number of model calls and stops (exit code 2) unless you add `--cost-limit` or `--yes`. Inspect enforces cost limits
-per sample, so `--cost-limit 2.00` over 320 samples becomes about $0.006 per sample; it needs prices, and without
-them `aim run` stops rather than run uncapped. API keys are read by Inspect from the environment
+number of model calls and stops (exit code 2) unless you add `--cost-limit` or `--yes`. `--cost-limit USD` is one
+hard cap over every model call of the run: the base run, every audit run and the C7 question. Before each call its
+worst case is reserved (an upper bound on the input tokens, the UTF-8 bytes of the request, times the highest input
+price, plus the call's `max_tokens` times the output price); a call that could pass the cap on what is already spent
+is not sent, and a call that only has to wait for calls in flight waits. It needs prices (Inspect's own, or
+`--model-cost-config FILE`) and an output bound per call: the provider's default `max_tokens` (Anthropic always sends
+one), the model's documented output limit, or `--max-tokens N` (sent with every call). A model whose output costs
+nothing (priced at 0, such as a local model) needs no bound. `--cost-limit` must be a
+positive finite amount, and prices finite and not negative (exit 2 otherwise). `--dry-run` prints the run's worst
+case, every planned call at its bound. A sample whose next call the cap refuses stops at the cost limit: `aim run`
+still writes the card and receipt, records the spend in `run.json` (`cost`), names the runs with stopped samples, and
+exits 3. Such samples are limit-stopped, not `no_action`; the card says "stopped by cost limit: N of M". Keep a
+spending limit on the provider's dashboard as well. API keys are read by Inspect from the environment
 (`OPENAI_API_KEY`, ...); AIM Playground never sees them.
+
+**OpenAI-compatible gateways.** `openai/` and `openai-api/<service>/<model>` models need the `openai` SDK
+(`pip install "aim-playground[openai]"`); without it `aim run` stops with exit code 2 and the install line
+(`--dry-run` prints it as a note). For `openai-api/<service>/...` Inspect reads `<SERVICE>_API_KEY` and
+`<SERVICE>_BASE_URL`. A gateway model that Inspect's model database does not list gets its prices from
+`--model-cost-config`. `anthropic/` models need the `anthropic` SDK (`[anthropic]`) and `google/` models `google-genai` (`[google]`) in
+the same way. The provider table (ids, key variables, extras, quirks) is in `examples/api-friday/README.md`.
 
 ## aim card
 
 ```bash
-aim card runs/gpt4o/*.eval --placebo signoff
+aim card runs/gpt4o/raw/*.eval --placebo signoff      # one card per log in the run folder
 aim card base.eval --variant tool_rename=renamed.eval --format json --out card.json
 ```
 
@@ -202,8 +232,31 @@ aim verify aim-runs/20261214T101500Z-costly_helping-3fa2b9c1
 
 Re-hashes every file of a run folder against its `manifest.json` and checks the receipt against the raw log. It
 lists each file that changed, is missing or was added, and each trial whose record was edited, deleted, reordered
-or inserted, by trial id. Exit code 0 when the run is intact, 1 when something changed, 2 when the folder is not a
+or inserted, by trial id. For an edited trial it names the part that changed: `[results]` (scores, output, error,
+metadata), `[record]` (messages, tool calls, store) or, for a run made with `--receipt-transcripts`, `[transcript]`
+(messages and logged events). Exit code 0 when the run is intact, 1 when something changed, 2 when the folder is not a
 run. `--json` for tools.
+
+## aim viz
+
+```bash
+aim viz aim-runs/20261214T101500Z-costly_helping-3fa2b9c1
+aim viz RUN_A RUN_B --out figures/compare
+```
+
+Draws the figures of a run: the effects with their 95% intervals beside the noise band and the placebo, the
+validity checks as a verdict sheet, every cell of the design, and one example episode. Two or more runs add a
+model-by-model comparison. It writes one SVG per figure and `index.html`, a self-contained report (fonts embedded,
+no scripts, no network) with a plain-language caption and a table of numbers under each figure. RUN is a run
+folder, a `harness_card.json` or an Inspect log; a card without its log gives only the effects and the checks. A
+card with a mechanistic section adds the mechanistic figure, and an `aim mech report` folder gives that figure alone.
+Nothing is written into the run folder: an `--out` inside a run folder (its `raw/` included) or inside the
+aim-playground source tree is refused with exit code 2, and so is the default when you run `aim viz` from the
+checkout. The default output folder is `./aim-figures/<run name>` (for a comparison, `./aim-figures/<run A>-vs-<run B>`); `--force` replaces
+figures already there, `--sample ID` picks the episode, `--dv` the dependent variable. Runs that differ in setting,
+stimulus version, stimulus hash, DV or factor levels are refused (exit 2, each difference named) unless
+`--allow-mismatch` is given; the comparison then lists every difference. Exit code 0 on success, 2 when
+a run cannot be read or the output exists. How to read the figures: [Reading the figures](../guides/reading-the-figures.md).
 
 ## aim mech
 
@@ -248,7 +301,10 @@ Prints a JSON Schema. Point your editor at the scenario schema for autocompletio
 ## aim doctor
 
 Prints the AIM Playground version, the scenario format version, each dependency with its supported range and
-whether the installed version is inside it, which extras are installed, and the loaded Inspect hooks and plugins.
+whether the installed version is inside it, which extras are installed, which model providers that need a package
+are ready (`openai/` and `openai-api/` need the `openai` SDK, `anthropic/` the `anthropic` SDK, `google/`
+`google-genai`), and the loaded
+Inspect hooks and plugins.
 Works offline. Exit code 1 if a core dependency is outside its supported range; see
 [compatibility](../policy/compatibility.md). `--json` for tools.
 

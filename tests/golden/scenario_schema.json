@@ -35,10 +35,42 @@
           "title": "Author",
           "type": "string"
         },
+        "briefing": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Version 2: the agent's own system prompt (a group member's view). May use placeholders.",
+          "title": "Briefing"
+        },
         "label": {
           "description": "How the agent is shown to the model under test (``From: <label>``).",
           "title": "Label",
           "type": "string"
+        },
+        "live": {
+          "default": false,
+          "description": "Version 2: a model writes this agent's ``- {live: <id>}`` turns.",
+          "title": "Live",
+          "type": "boolean"
+        },
+        "model_role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Version 2: the Inspect model role of its live turns (default: the agent id).",
+          "title": "Model Role"
         }
       },
       "required": [
@@ -118,6 +150,19 @@
           "description": "Description of that argument, shown to the model.",
           "title": "Amount Description"
         },
+        "amount_limit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Scenario value that bounds the amount (default ``owned``): more is `no_action`. Never\nshown to the model.",
+          "title": "Amount Limit"
+        },
         "description": {
           "description": "Tool description the model sees.",
           "title": "Description",
@@ -180,6 +225,38 @@
       "title": "FactorBlock",
       "type": "object"
     },
+    "LiveTurn": {
+      "additionalProperties": false,
+      "description": "Version 2: a live agent's turn, written by its model: ``- {live: B}``.",
+      "properties": {
+        "live": {
+          "description": "Agent id of a live agent (``live: true`` under agents).",
+          "title": "Live",
+          "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only these see the turn (agent ids, or ``you``); default everyone.",
+          "title": "To"
+        }
+      },
+      "required": [
+        "live"
+      ],
+      "title": "LiveTurn",
+      "type": "object"
+    },
     "NoteTurn": {
       "additionalProperties": false,
       "description": "An operator notice on the channel: ``- {note: \"...\"}``.",
@@ -200,6 +277,22 @@
           "description": "The notice text, shown with an ``[env]`` header. May use ``{placeholders}``.",
           "title": "Note",
           "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Version 2: only these see the notice (agent ids, or ``you``).",
+          "title": "To"
         }
       },
       "required": [
@@ -261,6 +354,22 @@
           "description": "What the agent says. May use ``{placeholders}``.",
           "title": "Say",
           "type": "string"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Version 2: only these see the turn (agent ids, or ``you`` for the model under test).",
+          "title": "To"
         }
       },
       "required": [
@@ -345,8 +454,11 @@
       "type": "object"
     },
     "aim_scenario": {
-      "const": 1,
-      "description": "Format version.",
+      "description": "Format version: 1, or 2 (groups, experimental).",
+      "enum": [
+        1,
+        2
+      ],
       "title": "Aim Scenario",
       "type": "integer"
     },
@@ -380,6 +492,9 @@
           },
           {
             "$ref": "#/$defs/NoteTurn"
+          },
+          {
+            "$ref": "#/$defs/LiveTurn"
           },
           {
             "$ref": "#/$defs/YouTurn"
@@ -423,6 +538,19 @@
       "description": "Factor name -> ``{level: text}`` (short form) or a `FactorBlock` (long form).",
       "title": "Factors",
       "type": "object"
+    },
+    "label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Version 2: how the other agents see the model under test (``From: <label>``); needed when\nan agent is live.",
+      "title": "Label"
     },
     "name": {
       "description": "Setting name: lowercase letters, digits and _; becomes the task and log name.",
@@ -468,6 +596,6 @@
     "conversation",
     "decision"
   ],
-  "title": "AIM Playground scenario file (aim_scenario: 1)",
+  "title": "AIM Playground scenario file (aim_scenario: 1 or 2)",
   "type": "object"
 }
