@@ -7,6 +7,12 @@ SPEC.md §9.3. Changes to bytes sent to a model are always called out.
 
 ## [Unreleased]
 
+### Added
+
+- `examples/colab_t4.ipynb`: a Colab notebook that runs every built-in setting, and the C8 task
+  `author_identification`, on a small open model on Colab's free T4 GPU and shows the results side by side. It
+  is stored without outputs and is not run in CI (DEMO-018 checks its structure).
+
 ## [0.1.1] - 2026-12-26
 
 The first stable release. `0.1.0` was built, audited and reviewed but never published: this section is that

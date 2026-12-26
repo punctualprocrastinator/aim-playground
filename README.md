@@ -97,7 +97,7 @@ full provenance, and labels it confirmatory (preregistered) or exploratory. See
 | `src/aim_playground/` | Spec, rendering, factors, controller, scripted counterparts, interventions, tools, scorers, audit, receipts, export, scenario loader, `aim` command, mock model |
 | `src/aim_playground/settings/` | Reference settings: CostlyHelping, RepeatedSharing (skeleton), Box 1 replication |
 | `examples/scenarios/` | Example scenario files (format `aim_scenario: 1`) used in the docs |
-| `examples/` | `demo.ipynb` (offline demo, Colab-ready), `box1/` showcase and `stage1/` exit-run configs for `aimrun.py` (cost-capped multi-model runs of the validity suite) |
+| `examples/` | `demo.ipynb` (offline demo, Colab-ready), [`colab_t4.ipynb`](examples/colab_t4.ipynb) (every built-in setting on a small open model on Colab's free T4 GPU), `box1/` showcase and `stage1/` exit-run configs for `aimrun.py` (cost-capped multi-model runs of the validity suite) |
 | `conformance/` | Known-answer conformance cases for the validity checks (organism, check, expected verdict); see its README |
 | `tests/` | Test suite by tier; `TEST_PLAN.md` is the catalogue, generated from the tests |
 | `docs/`, `mkdocs.yml` | Documentation site: quickstart, key ideas, tutorials, no-code authoring guide, harness-card guide, leak catalogue, references, compatibility policy |

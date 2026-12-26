@@ -52,6 +52,8 @@ Where you go from here depends on what you want to do.
 the two requests, the stakes) and choose Run all again. Stay on the mock model while you do this. It costs
 nothing.
 
+**Run every setting on a free GPU.** A second notebook, [Every setting on a free Colab GPU](https://colab.research.google.com/github/punctualprocrastinator/aim-playground/blob/main/examples/colab_t4.ipynb), runs each built-in setting on a small open model (Qwen2.5-1.5B-Instruct) on the free T4 GPU Colab offers, with no API key and no cost. Choose **Runtime**, **Change runtime type**, **T4 GPU**, then **Run all**. It ends with one table of all the settings side by side. A model this small gives noisy answers, so read the table as the tool working, not as results about AI.
+
 **Run a real model in the notebook.** The cell headed "SWITCH TO A REAL MODEL" is the only one to edit, and it
 lists the three things to set: the model's name, the provider's API key (in Colab's Secrets panel, never pasted
 into the notebook) and a cost limit in US dollars with the provider's prices. Without a cost limit the notebook

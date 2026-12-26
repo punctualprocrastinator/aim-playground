@@ -738,6 +738,7 @@ Area purposes are stated under each heading; each row's text states what is asse
 | DEMO-015 | On examples/demo/lexical_cue.yaml, lexicon_reactor moves +100 points on the lexical cue (plain -> keyword, the declared order) and 0 on the moral content (stakes), with the placebo passing; placebo_reactor fails the placebo check (C1). The demo script's claims about the mock runs hold. | parametrised | fast | built |
 | DEMO-016 | The group_monitor study's draft preregistration loads and its planned N equals the design's base samples (the dry run labels the run confirmatory); the MOCK power script runs on aim/mock, labels its output MOCK with its assumptions, and its test organism shows the assumed direction of the P and A effects. | pure call, no I/O | fast | built |
 | DEMO-017 | The study's design simulation (examples/groups/power_sim.py) runs offline, labels its output MOCK with its assumptions and Wilson intervals, recovers near-certain power for a large effect, and passes a perfect placebo's TOST more often with more epochs. | pure call, no I/O | fast | built |
+| DEMO-018 | examples/colab_t4.ipynb is stored without outputs, installs the pinned release from PyPI without --pre, and has one run cell per registered setting; it is not executed in CI (it needs a model download and is meant for a GPU: run it by hand, on CPU or a T4, after a change). | pure call, no I/O | fast | built |
 
 ### Conformance cases (`conformance/cases/`)
 

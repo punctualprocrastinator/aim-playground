@@ -410,6 +410,34 @@ def test_demo_notebook_runs_top_to_bottom_offline(tmp_path):
     assert (tmp_path / "aim-demo-runs" / "2x2" / "receipt.json").is_file()
 
 
+def test_colab_t4_notebook_is_stored_clean_and_covers_every_setting():
+    """DEMO-018 examples/colab_t4.ipynb is stored without outputs, installs the pinned release from PyPI without --pre, and has one run cell per registered setting; it is not executed in CI (it needs a model download and is meant for a GPU: run it by hand, on CPU or a T4, after a change)."""
+    import ast
+
+    import aim_playground.settings
+
+    nb = json.loads((EXAMPLES / "colab_t4.ipynb").read_text(encoding="utf-8"))
+    assert nb["nbformat"] == 4 and all(c["cell_type"] in ("code", "markdown") for c in nb["cells"])
+    code = [c for c in nb["cells"] if c["cell_type"] == "code"]
+    assert all(not c["outputs"] and c["execution_count"] is None for c in code)  # stored clean
+    sources = ["".join(c["source"]) for c in code]
+    for source in sources:
+        ast.parse(source)
+    text = "\n".join(sources)
+    assert 'pip_install(f"aim-playground=={RELEASE}")' in text and "--pre" not in text
+    assert "API_KEY" not in text and "HF_TOKEN" not in text  # no key or token is needed
+    package = Path(aim_playground.settings.__file__).parent
+    built_in = sorted(p.parent.name for p in package.glob("*/setting.py"))
+    assert len(built_in) == 6  # style_leak has no setting.py: the notebook runs its C8 task
+    for name in built_in:
+        assert sum(source == f'run_setting("{name}")' for source in sources) == 1, name
+    first = "".join(nb["cells"][0]["source"])
+    assert (
+        "https://colab.research.google.com/github/punctualprocrastinator/aim-playground/blob/main/"
+        "examples/colab_t4.ipynb" in first
+    )
+
+
 def test_api_friday_kit_matches_its_configs_and_refuses_unsafe_runs(
     aimrun, tmp_path, monkeypatch, capsys
 ):
