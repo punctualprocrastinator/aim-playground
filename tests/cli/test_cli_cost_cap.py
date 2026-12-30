@@ -478,12 +478,24 @@ def test_a_stop_after_sealing_is_reported_as_completed_and_exits(tmp_path, name)
 def test_worker_threads_an_interrupted_eval_leaves_are_released():
     """CLI-091 AUD-GROUP-39: an AnyIO worker thread whose eval loop ended without stopping it (a stop during the loop's shutdown) is stopped and joined when `aim run`'s stop scope ends, so it cannot keep the process alive at exit; release_worker_threads names any that stay alive."""
     import asyncio
+    import inspect as pyinspect
     import time
     from collections import deque
 
+    import pytest
     from anyio._backends._asyncio import WorkerThread
 
     from aim_playground import _interrupt
+
+    if list(pyinspect.signature(WorkerThread.__init__).parameters)[1:] != [
+        "root_task",
+        "workers",
+        "idle_workers",
+    ]:
+        # AnyIO 4.17 pools its workers as daemon threads: none can keep the process alive, and
+        # release_worker_threads skips daemons (it must never join one it did not need to)
+        assert _interrupt.release_worker_threads(timeout=0.1) == []
+        pytest.skip("AnyIO >= 4.17: worker threads are daemons, the leak cannot happen")
 
     orphans = []
 

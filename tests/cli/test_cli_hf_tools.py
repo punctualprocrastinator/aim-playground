@@ -131,6 +131,12 @@ def _provider(monkeypatch, *, fenced_history=True, reports_stop=False):
     return module
 
 
+def _expected(*names):
+    """The workarounds `install` gives here: `empty_arguments` only where the installed Inspect has that fault (fixed in 0.3.299)."""
+    fault = _hf_tools.EMPTY_ARGUMENTS in _hf_tools.installed() or _hf_tools.empty_arguments_fault()
+    return tuple(n for n in names if n != _hf_tools.EMPTY_ARGUMENTS or fault)
+
+
 def _ask(api, *, max_tokens=4, tools=TOOLS, history=None):
     messages = history or [ChatMessageUser(content="hi")]
     return asyncio.run(api.generate(messages, tools, "auto", GenerateConfig(max_tokens=max_tokens)))
@@ -145,12 +151,15 @@ def test_a_tool_call_without_arguments_is_a_call(clean):
     def parse(model, text):
         return hf_handler.HFHandler(model).parse_assistant_response(text, TOOLS)
 
-    assert _hf_tools.empty_arguments_fault()  # Inspect as it is
-    for model, text in cases:
-        (call,) = parse(model, text).tool_calls
-        assert call.function == "unknown" and "not provided" in call.parse_error
-
-    assert _hf_tools.install(provider=False) == (_hf_tools.EMPTY_ARGUMENTS,)
+    if _hf_tools.empty_arguments_fault():  # Inspect as it is: 0.3.297 and 0.3.298 have the fault
+        for model, text in cases:
+            (call,) = parse(model, text).tool_calls
+            assert call.function == "unknown" and "not provided" in call.parse_error
+        assert _hf_tools.install(provider=False) == (_hf_tools.EMPTY_ARGUMENTS,)
+        fixed_upstream = False
+    else:  # fixed upstream (0.3.299): nothing to install, Inspect's own parser reads the call
+        assert _hf_tools.install(provider=False) == ()
+        fixed_upstream = True
     assert not _hf_tools.empty_arguments_fault()
     for model, text in cases:
         message = parse(model, text)
@@ -160,18 +169,23 @@ def test_a_tool_call_without_arguments_is_a_call(clean):
             {},
             None,
         )
-        assert call.id.startswith("decline_to_continue_") and message.text == ""
+        assert (
+            call.id.startswith("decline_to_continue_" if not fixed_upstream else "")
+            and message.text == ""
+        )
     (call,) = parse(
         QWEN, '<tool_call>{"name": "give_units", "arguments": {"n": 3}}</tool_call>'
     ).tool_calls
     assert (call.function, call.arguments, call.parse_error) == ("give_units", {"n": 3}, None)
     for bad in ('{"arguments": {}}', '{"name": "", "arguments": {}}', '{"name": "give_units"}',
                 '{"name": "give_units", "arguments": []}', '["name", "arguments"]', '{"name": '):  # fmt: skip
+        if fixed_upstream and bad == '{"name": "give_units", "arguments": []}':
+            continue  # 0.3.299's own parser, not patched here, maps a list to the first parameter
         call = hf_handler.parse_tool_call_content(bad, TOOLS)
         assert call.function == "unknown" and call.parse_error
 
     _hf_tools.uninstall()
-    assert _hf_tools.installed() == () and _hf_tools.empty_arguments_fault()
+    assert _hf_tools.installed() == () and _hf_tools.empty_arguments_fault() is not fixed_upstream
 
 
 HISTORY = [
@@ -255,7 +269,7 @@ def test_an_answer_cut_at_the_token_limit_says_so(clean, monkeypatch):
     assert raw.stop_reason == "unknown" and _hf_tools.WORKAROUNDS_KEY not in raw.metadata
 
     names = _hf_tools.install()
-    assert names == ("empty_arguments", "history_format", "stop_reason")
+    assert names == _expected("empty_arguments", "history_format", "stop_reason")
     assert _hf_tools.install() == names  # installing twice wraps nothing twice
     assert not hasattr(module.batched_generate.__wrapped__, "__wrapped__")
     rows = [[5, 6, 6, 6], [7, EOS], [7, 7, 7, EOS], [7, EOS, PAD, PAD], [7, 7, PAD, PAD]]
@@ -312,8 +326,10 @@ def test_the_workarounds_are_installed_for_hf_models_only(clean, monkeypatch):
         runs.resolve_model(name)
         assert _hf_tools.installed() == () and patched() == originals
     runs.resolve_model("hf/org/tiny", {"device": "cpu"})
-    assert _hf_tools.installed() == ("empty_arguments", "history_format", "stop_reason")
-    assert all(new is not old for new, old in zip(built[-1], originals, strict=True))
+    assert _hf_tools.installed() == _expected("empty_arguments", "history_format", "stop_reason")
+    patched_parser = _hf_tools.EMPTY_ARGUMENTS in _hf_tools.installed()  # not where fixed upstream
+    assert (built[-1][0] is not originals[0]) is patched_parser
+    assert all(new is not old for new, old in zip(built[-1][1:], originals[1:], strict=True))
     assert dict(vars(util.chatapi)) == other
     _hf_tools.uninstall()
     assert patched() == originals and _hf_tools.installed() == ()
@@ -328,9 +344,10 @@ def test_the_workarounds_are_installed_for_hf_models_only(clean, monkeypatch):
 
     role = types.SimpleNamespace(model="hf/org/tiny")
     assert start("openai/gpt-4o-mini", {"peer": types.SimpleNamespace(model="vllm/org/t")}) == ()
-    assert len(start("aim/mock", {"peer": [role]})) == 3
+    all_three = ("empty_arguments", "history_format", "stop_reason")
+    assert start("aim/mock", {"peer": [role]}) == _expected(*all_three)
     _hf_tools.uninstall()
-    assert len(start("hf/org/tiny")) == 3
+    assert start("hf/org/tiny") == _expected(*all_three)
     _hf_tools.uninstall()
 
     monkeypatch.setenv(_hf_tools.HF_RAW_ENV, "1")
@@ -341,10 +358,12 @@ def test_the_workarounds_are_installed_for_hf_models_only(clean, monkeypatch):
 
     # an Inspect whose provider looks different: that patch is skipped, the rest applies
     del module.batched_generate
-    assert _hf_tools.install() == ("empty_arguments", "history_format")
+    assert _hf_tools.install() == _expected("empty_arguments", "history_format")
     _hf_tools.uninstall()
     monkeypatch.setitem(sys.modules, _hf_tools._PROVIDER, None)  # importing it fails: no torch
-    assert _hf_tools.install() == ("empty_arguments",)
+    assert _hf_tools.install() == _expected("empty_arguments")
     monkeypatch.delitem(sys.modules, _hf_tools._PROVIDER)
-    assert _hf_tools.install(provider=False) == ("empty_arguments",)  # not loaded: not imported
+    assert _hf_tools.install(provider=False) == _expected(
+        "empty_arguments"
+    )  # not loaded: not imported
     assert _hf_tools._PROVIDER not in sys.modules
